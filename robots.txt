@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://msk12220.github.io/little-helper-apps/sitemap.xml
