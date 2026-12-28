@@ -369,7 +369,7 @@ function loadSample() {
   sampling = true; result = null; save(); renderAll(); run(); sampling = false
 }
 function renderAll() {
-  document.documentElement.lang = S.lang; lang.value = S.lang; document.title = t('title')
+  document.documentElement.lang = S.lang; lang.value = S.lang
   document.querySelectorAll('[data-t]').forEach(el => { el.textContent = t(el.dataset.t) })
   start.value = S.start; ndays.value = S.ndays; renderShifts(); renderStaff(); renderAvail(); renderResult()
 }

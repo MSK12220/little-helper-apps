@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>シフト自動作成ツール（無料デモ）｜ワンクリックで公平なシフト表</title>
+<meta name="description" content="スタッフとシフトを入力してボタンを押すだけ。休み希望・勤務日数の上限を守り、二重割り当てなし。人手不足の枠と理由も表示。ブラウザで動く無料デモ。">
+<style>
+:root{--g:#5B8C85;--g2:#E8F1EF;--r:#C0392B;--ink:#23332F;--mut:#6A7C78;--bg:#F7F5F0}
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,'Segoe UI','Hiragino Sans','Yu Gothic UI','Meiryo',sans-serif;background:var(--bg);color:var(--ink);font-size:14px}
+header{background:var(--g);color:#fff;padding:14px 22px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header h1{font-size:20px;margin:0}header .sp{flex:1}header select{font:inherit;border-radius:8px;padding:6px}
+button{font:inherit;border-radius:8px;padding:8px 14px;cursor:pointer;background:#fff;color:var(--ink);border:1px solid #D8D2C4}
+button.pri{background:#C8553D;color:#fff;border:0;font-weight:700}button.pri:hover{filter:brightness(1.07)}
+main{padding:18px 22px;display:grid;gap:18px}
+section{background:#fff;border-radius:14px;padding:16px 18px;box-shadow:0 2px 10px rgba(0,0,0,.05)}
+h2{font-size:16px;margin:0 0 10px}h2 small{font-weight:400;color:var(--mut);margin-left:8px}
+table{border-collapse:collapse}th,td{border:1px solid #E4E0D6;padding:4px 6px;text-align:center;white-space:nowrap}
+th{background:var(--g2);font-weight:600}td.l,th.l{text-align:left}
+input{font:inherit;border:1px solid #D8D2C4;border-radius:6px;padding:4px 6px;width:70px}input.w{width:120px}input[type=time]{width:104px}
+.scroll{overflow:auto;max-width:100%}
+.sat{color:#2457B8}.sun{color:var(--r)}
+.cell{cursor:pointer;user-select:none;min-width:38px;font-weight:700}
+.x{color:#BBB;background:#FAFAFA}.short{background:#FDE7E4;color:var(--r);font-weight:800}.ok{color:#2E7D32}
+.lock{outline:2px solid var(--ink);outline-offset:-3px}
+.legend{color:var(--mut);font-size:12px;margin-top:8px;line-height:1.7}
+.sum{display:flex;gap:26px;flex-wrap:wrap;margin-bottom:10px}.sum b{font-size:22px;display:block}.sum span{color:var(--mut);font-size:12px}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.del{border:0;background:none;color:#B33;padding:2px 6px}
+#why{margin-top:12px;font-size:13px;line-height:1.8}#why li{color:var(--ink)}#why b{color:var(--r)}
+@media print{header,.noprint{display:none}body{background:#fff}section{box-shadow:none;padding:0}main{padding:0}}
+</style>
+</head>
+<body>
+<script>Object.defineProperty(navigator, "language", { get: () => "ja" })</script>
+<div style="background:#2E2A26;color:#fff;text-align:center;padding:8px;font:14px sans-serif">無料デモ（スタッフ5人まで） · <a style="color:#FFD27A;font-weight:700" href="https://littlehelperapps.gumroad.com/l/shift-scheduler" target="_blank">完全版を入手（買い切り）</a> · <a style="color:#9FE0C8;font-weight:700" href="https://shift-scheduler-online.littlehelperapps.workers.dev/">スタッフとオンラインで共有 →</a></div>
+<script>
+const DEMO_LIMIT = 5, BUY_URL = 'https://littlehelperapps.gumroad.com/l/shift-scheduler'
+function demoStop(what) { alert('無料デモは5人までです（現在 ' + what + '）。\n次のページで完全版（買い切り・サブスクなし）を入手できます。'); window.open(BUY_URL, '_blank') }
+</script>
+<header>
+  <h1 data-t="title"></h1>
+  <span class="sp"></span>
+  <select id="lang" onchange="setLang(this.value)"><option value="en">English</option><option value="ja">日本語</option></select>
+  <button onclick="loadSample()" data-t="sample"></button>
+  <button onclick="if(confirm(t('confirmReset')))resetAll()" data-t="clear"></button>
+</header>
+<main>
+  <section class="noprint">
+    <h2 data-t="h1"></h2>
+    <div class="row"><span data-t="from"></span> <input type="date" id="start" class="w"> <span data-t="for"></span> <input type="number" id="ndays" min="1" max="62"> <span data-t="days"></span></div>
+  </section>
+  <section class="noprint">
+    <h2><span data-t="h2"></span><small data-t="h2s"></small></h2>
+    <div class="scroll"><table id="shiftTbl"></table></div>
+    <button onclick="addShift()" style="margin-top:8px" data-t="addShift"></button>
+  </section>
+  <section class="noprint">
+    <h2><span data-t="h3"></span><small data-t="h3s"></small></h2>
+    <div class="scroll"><table id="staffTbl"></table></div>
+    <button onclick="addStaff()" style="margin-top:8px" data-t="addStaff"></button>
+  </section>
+  <section class="noprint">
+    <h2><span data-t="h4"></span><small data-t="h4s"></small></h2>
+    <div class="scroll"><table id="availTbl"></table></div>
+    <div class="legend" data-t="legend"></div>
+  </section>
+  <section>
+    <div class="row noprint" style="margin-bottom:12px">
+      <button class="pri" onclick="run()" data-t="run"></button>
+      <button onclick="exportCSV()" data-t="csv"></button>
+      <button onclick="window.print()" data-t="print"></button>
+      <span class="legend" data-t="editHint"></span>
+    </div>
+    <h2 data-t="h5"></h2>
+    <div id="summary" class="sum"></div>
+    <div class="scroll"><table id="resultTbl"></table></div>
+    <ul id="why"></ul>
+  </section>
+</main>
+
+<script>
+// シフト自動作成エンジン（ブラウザ・Node両用、外部依存なし）
+// 入力: days[], shifts[{id,start,end,need:{0..6}}], staff[{id,maxDaysWeek,maxHoursMonth,avail:{date:{shiftId:true}}}], locked:{date:{staffId:shiftId}}
+// 出力: assign:{date:{staffId:shiftId}}, hours:{staffId}, shortages:[{date,shiftId,need,missing,why}]
+//
+// 方式: 最小費用流。人員不足を理論上の最小にしつつ、費用（=負担の偏り）を最小にする。
+// 貪欲法だと順番しだいで避けられる不足が残るため（サンプルで 9 枠 vs 最適 6 枠）。
+
+function hoursOf(s) { const [a, b] = [s.start, s.end].map(t => { const [h, m] = t.split(':').map(Number); return h + m / 60 }); return b > a ? b - a : b + 24 - a }
+function weekKey(iso) { const d = new Date(iso + 'T00:00:00Z'); const day = (d.getUTCDay() + 6) % 7; d.setUTCDate(d.getUTCDate() - day); return d.toISOString().slice(0, 10) }  // 月曜始まり
+function dowOf(iso) { return new Date(iso + 'T00:00:00Z').getUTCDay() }
+
+function minCostFlow(n, edges, s, t) {
+  // edges: [from,to,cap,cost] / 逐次最短路（SPFA）。グラフは数千辺程度なので十分速い
+  const g = Array.from({ length: n }, () => []), E = []
+  for (const [u, v, c, w] of edges) { g[u].push(E.length); E.push({ v, c, w, f: 0 }); g[v].push(E.length); E.push({ v: u, c: 0, w: -w, f: 0 }) }
+  let flow = 0
+  for (;;) {
+    const dist = new Array(n).fill(Infinity), inq = new Array(n).fill(false), prev = new Array(n).fill(-1)
+    dist[s] = 0; const q = [s]; inq[s] = true
+    while (q.length) { const u = q.shift(); inq[u] = false
+      for (const id of g[u]) { const e = E[id]; if (e.c - e.f > 0 && dist[u] + e.w < dist[e.v]) { dist[e.v] = dist[u] + e.w; prev[e.v] = id; if (!inq[e.v]) { inq[e.v] = true; q.push(e.v) } } } }
+    if (dist[t] === Infinity) break
+    let v = t; while (v !== s) { const id = prev[v]; E[id].f++; E[id ^ 1].f--; v = E[id ^ 1].v }  // 容量はすべて整数なので1ずつ流す
+    flow++
+  }
+  return { E, flow }
+}
+
+function solve({ days, shifts, staff, locked = {} }, banned) {
+  const H = Object.fromEntries(shifts.map(s => [s.id, hoursOf(s)]))
+  const avgH = shifts.reduce((a, s) => a + H[s.id], 0) / shifts.length
+  const assign = {}, hours = {}, lockDaysWeek = {}
+  staff.forEach(p => { hours[p.id] = 0; lockDaysWeek[p.id] = {} })
+  const lockedCount = {}
+  for (const [d, m] of Object.entries(locked)) for (const [pid, sid] of Object.entries(m)) {
+    if (H[sid] == null || hours[pid] == null) continue
+    ;(assign[d] ||= {})[pid] = sid; hours[pid] += H[sid]
+    lockDaysWeek[pid][weekKey(d)] = (lockDaysWeek[pid][weekKey(d)] || 0) + 1
+    lockedCount[d + '|' + sid] = (lockedCount[d + '|' + sid] || 0) + 1
+  }
+  // ノード番号
+  let N = 0; const S = N++, T = N++, id = {}, node = k => (id[k] ??= N++)
+  const edges = [], pdEdge = []
+  const weeks = [...new Set(days.map(weekKey))]
+  staff.forEach(p => {
+    const P = node('P' + p.id)
+    // 負担の偏りを減らす: k回目の勤務ほど費用が高い（凸費用）。上限時間が大きい人ほど緩やかに上がる
+    const target = Math.max(1, (p.maxHoursMonth || avgH * days.length) / avgH)
+    for (let k = 1; k <= days.length; k++) edges.push([S, P, 1, Math.round(1000 * k / target)])
+    weeks.forEach(w => {
+      const left = (p.maxDaysWeek || 7) - (lockDaysWeek[p.id][w] || 0)
+      if (left > 0) edges.push([P, node('W' + p.id + w), left, 0])
+    })
+    days.forEach(d => {
+      if (assign[d] && assign[d][p.id]) return                       // 固定済みの日は1日1シフト
+      const PW = id['W' + p.id + weekKey(d)]; if (PW == null) return
+      const PD = node('D' + p.id + d); edges.push([PW, PD, 1, 0])
+      shifts.forEach(s => {
+        if (p.avail[d] && p.avail[d][s.id] && !(banned[p.id] && banned[p.id][d + '|' + s.id])) {
+          pdEdge.push({ e: edges.length, pid: p.id, d, sid: s.id }); edges.push([PD, node('L' + d + s.id), 1, 0])
+        }
+      })
+    })
+  })
+  days.forEach(d => shifts.forEach(s => {
+    const need = ((s.need && s.need[dowOf(d)]) || 0) - (lockedCount[d + '|' + s.id] || 0)
+    if (need > 0 && id['L' + d + s.id] != null) edges.push([id['L' + d + s.id], T, need, 0])
+  }))
+  const { E } = minCostFlow(N, edges, S, T)
+  for (const x of pdEdge) if (E[x.e * 2].f > 0) { (assign[x.d] ||= {})[x.pid] = x.sid; hours[x.pid] += H[x.sid] }
+  return { assign, hours, H }
+}
+
+function schedule(input) {
+  const { days, shifts, staff } = input
+  // 月の上限時間はシフトごとに長さが違うと流量では厳密に表せないので、超えた人の長いシフトを候補から外して解き直す
+  // ponytail: 反復修正。上限が厳しく効くケースで最適からずれたら整数計画(ILP)へ
+  const banned = {}
+  let r
+  for (let it = 0; it < 500; it++) {
+    r = solve(input, banned)
+    const over = staff.find(p => p.maxHoursMonth && r.hours[p.id] > p.maxHoursMonth + 1e-9)
+    if (!over) break
+    const mine = Object.entries(r.assign).filter(([d, m]) => m[over.id] && !(input.locked && input.locked[d] && input.locked[d][over.id]))
+    if (!mine.length) break                                             // 固定だけで超えている = 利用者の指定を優先
+    mine.sort((a, b) => r.H[b[1][over.id]] - r.H[a[1][over.id]] || (a[0] < b[0] ? 1 : -1))
+    const [d, m] = mine[0]; (banned[over.id] ||= {})[d + '|' + m[over.id]] = true
+  }
+  // 人員不足と、その理由（問い合わせを減らすため画面に出す）
+  const shortages = []
+  for (const d of days) for (const s of shifts) {
+    const need = (s.need && s.need[dowOf(d)]) || 0
+    const got = Object.values(r.assign[d] || {}).filter(v => v === s.id).length
+    if (got >= need) continue
+    const av = staff.filter(p => p.avail[d] && p.avail[d][s.id])
+    const wk = weekKey(d)
+    const daysIn = p => Object.entries(r.assign).filter(([dd, m]) => m[p.id] && weekKey(dd) === wk).length
+    const why = !av.length ? 'nobody'
+      : av.every(p => r.assign[d] && r.assign[d][p.id]) ? 'busy'
+      : av.some(p => !(r.assign[d] && r.assign[d][p.id]) && p.maxDaysWeek && daysIn(p) >= p.maxDaysWeek) ? 'days' : 'hours'
+    shortages.push({ date: d, shiftId: s.id, need, missing: need - got, why })
+  }
+  return { assign: r.assign, hours: r.hours, shortages }
+}
+
+if (typeof module !== 'undefined') module.exports = { schedule, hoursOf, weekKey }
+
+</script>
+<script>
+const I18N = {
+  en: { title: 'Auto Shift Scheduler', sample: 'Load sample', clear: 'Clear all', confirmReset: 'Delete everything you entered?',
+    h1: '① Period', from: 'Start', for: 'for', days: 'days',
+    h2: '② Shifts & staff needed', h2s: 'How many people each shift needs, per weekday', addShift: '+ Add shift',
+    h3: '③ Staff', h3s: 'Leave a limit blank for no limit', addStaff: '+ Add staff',
+    h4: '④ Availability', h4s: 'Click a cell to cycle: any shift → one shift → off',
+    legend: '○ = any shift OK  /  a letter = only that shift  /  × = day off requested',
+    run: '⚡ Build schedule', csv: 'Save CSV', print: 'Print',
+    editHint: 'Click a result cell to change it by hand — it gets locked (bold border) and stays put when you rebuild.',
+    h5: '⑤ Schedule', name: 'Name', start: 'Start', end: 'End', del: 'Delete', maxDays: 'Max days / week', maxHours: 'Max hours / period',
+    staff: 'Staff', daysCol: 'Days', hoursCol: 'Hours', placed: 'filled / needed', noStaff: 'Add staff first.',
+    runFirst: 'Press "Build schedule" to see the schedule here.', staffN: 'staff', periodN: 'days',
+    short: n => `${n} slot${n > 1 ? 's' : ''} short`, noShort: 'Fully staffed ✓', shortLbl: 'Understaffed (red cells)',
+    noOverlap: 'No double-booking ✓', noOverlapLbl: 'One shift per person per day, only when available',
+    off: 'Off', newShift: 'New shift', staffX: 'Staff ', whyTitle: 'Why some slots could not be filled:',
+    why: { nobody: 'nobody is available', busy: 'everyone available is already on another shift that day', days: 'available staff already hit their max days that week', hours: 'available staff already hit their max hours' },
+    dow: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], sampleShifts: ['Morning', 'Evening'],
+    sampleNames: ['Emma', 'Liam', 'Olivia', 'Noah', 'Ava', 'Mia', 'Lucas'] },
+  ja: { title: 'シフト自動作成', sample: 'サンプルを読み込む', clear: 'すべてクリア', confirmReset: '入力内容をすべて消しますか？',
+    h1: '① 期間', from: '開始日', for: 'から', days: '日間',
+    h2: '② シフトの種類と必要人数', h2s: '曜日ごとに何人必要かを入力', addShift: '＋ シフトを追加',
+    h3: '③ スタッフ', h3s: '上限は空欄なら制限なし', addStaff: '＋ スタッフを追加',
+    h4: '④ 希望シフト', h4s: 'マスをクリックで切り替え（全部OK → シフト別 → ×）',
+    legend: '○ = どのシフトでもOK　／　文字 = そのシフトだけOK　／　× = 休み希望',
+    run: '⚡ 自動作成', csv: 'CSVで保存', print: '印刷',
+    editHint: '結果のマスをクリックすると手動で変更・固定できます（太枠 = 固定）。固定したマスは次の自動作成でもそのまま残ります。',
+    h5: '⑤ シフト表', name: '名前', start: '開始', end: '終了', del: '削除', maxDays: '週の最大日数', maxHours: '期間の最大時間',
+    staff: 'スタッフ', daysCol: '日数', hoursCol: '時間', placed: '配置/必要', noStaff: 'スタッフを追加してください',
+    runFirst: '「自動作成」を押すとここにシフト表が出ます', staffN: '人', periodN: '日',
+    short: n => `${n}枠 不足`, noShort: '不足なし ✓', shortLbl: '人員不足（赤いマス）',
+    noOverlap: '重複なし ✓', noOverlapLbl: '1人1日1シフト・希望外には入れません',
+    off: '休', newShift: '新シフト', staffX: 'スタッフ', whyTitle: '埋まらなかった理由：',
+    why: { nobody: '希望を出している人がいない', busy: '希望者は全員その日の別シフトに入っている', days: '希望者がその週の最大日数に達している', hours: '希望者が最大時間に達している' },
+    dow: ['日', '月', '火', '水', '木', '金', '土'], sampleShifts: ['早番', '遅番'],
+    sampleNames: ['佐藤', '鈴木', '高橋', '田中', '伊藤', '渡辺', '山本'] },
+}
+const KEY = 'shift-auto-v1'
+let S = load() || blank()
+let result = null
+const t = k => I18N[S.lang][k]
+
+function blank() {
+  const n = new Date(); n.setDate(1); n.setMonth(n.getMonth() + 1)
+  const lang = (navigator.language || '').startsWith('ja') ? 'ja' : 'en'
+  return { lang, start: iso(n), ndays: 28, shifts: [{ id: 's1', name: I18N[lang].sampleShifts[0], start: '09:00', end: '14:00', need: [1,1,1,1,1,1,1] },
+           { id: 's2', name: I18N[lang].sampleShifts[1], start: '14:00', end: '22:00', need: [1,1,1,1,1,1,1] }], staff: [], avail: {}, locked: {} }
+}
+function iso(d) { return new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10) }
+function days() { const out = [], d = new Date(S.start + 'T00:00:00'); for (let i = 0; i < S.ndays; i++) { out.push(iso(d)); d.setDate(d.getDate() + 1) } return out }
+function save() { localStorage.setItem(KEY, JSON.stringify(S)) }
+function load() { try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && !s.lang) s.lang = 'en'; return s } catch (e) { return null } }
+function uid(p) { return p + Math.random().toString(36).slice(2, 8) }
+function esc(s) { return String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]) }
+function short(name) { return (name || '?').slice(0, S.lang === 'ja' ? 1 : 2) }
+function dowClass(d) { const w = new Date(d + 'T00:00:00').getDay(); return w === 0 ? 'sun' : w === 6 ? 'sat' : '' }
+function fmtDate(d) { const x = new Date(d + 'T00:00:00'); return `${x.getMonth() + 1}/${x.getDate()}` }
+function dayHead(d) { return `<th class="${dowClass(d)}">${fmtDate(d)}<br>${t('dow')[new Date(d + 'T00:00:00').getDay()]}</th>` }
+function setLang(l) { S.lang = l; save(); renderAll() }
+
+// 希望: undefined = 全部OK, [] = ×, [ids] = そのシフトだけ
+function availOf(pid, d) { const a = S.avail[pid] && S.avail[pid][d]; return a === undefined ? S.shifts.map(s => s.id) : a }
+function cycleAvail(pid, d) {
+  const opts = [undefined, ...S.shifts.map(s => [s.id]), []]
+  const cur = S.avail[pid] && S.avail[pid][d]
+  const i = opts.findIndex(o => JSON.stringify(o) === JSON.stringify(cur))
+  const next = opts[(i + 1) % opts.length]
+  S.avail[pid] ||= {}; if (next === undefined) delete S.avail[pid][d]; else S.avail[pid][d] = next
+  save(); renderAvail()
+}
+
+function renderShifts() {
+  let h = `<tr><th class="l">${t('name')}</th><th>${t('start')}</th><th>${t('end')}</th>${t('dow').map((d, i) => `<th class="${i === 0 ? 'sun' : i === 6 ? 'sat' : ''}">${d}</th>`).join('')}<th></th></tr>`
+  S.shifts.forEach((s, k) => {
+    h += `<tr><td class="l"><input class="w" value="${esc(s.name)}" onchange="S.shifts[${k}].name=this.value;save();renderAll()"></td>
+      <td><input type="time" value="${s.start}" onchange="S.shifts[${k}].start=this.value;save()"></td>
+      <td><input type="time" value="${s.end}" onchange="S.shifts[${k}].end=this.value;save()"></td>
+      ${s.need.map((n, i) => `<td><input type="number" min="0" max="99" style="width:52px" value="${n}" onchange="S.shifts[${k}].need[${i}]=Math.max(0,+this.value||0);save()"></td>`).join('')}
+      <td><button class="del" onclick="delShift(${k})">${t('del')}</button></td></tr>`
+  })
+  shiftTbl.innerHTML = h
+}
+function renderStaff() {
+  let h = `<tr><th class="l">${t('name')}</th><th>${t('maxDays')}</th><th>${t('maxHours')}</th><th></th></tr>`
+  S.staff.forEach((p, k) => {
+    h += `<tr><td class="l"><input class="w" value="${esc(p.name)}" onchange="S.staff[${k}].name=this.value;save();renderAvail();renderResult()"></td>
+      <td><input type="number" min="0" max="7" value="${p.maxDaysWeek ?? ''}" onchange="S.staff[${k}].maxDaysWeek=this.value===''?null:+this.value;save()"></td>
+      <td><input type="number" min="0" value="${p.maxHoursMonth ?? ''}" onchange="S.staff[${k}].maxHoursMonth=this.value===''?null:+this.value;save()"></td>
+      <td><button class="del" onclick="delStaff(${k})">${t('del')}</button></td></tr>`
+  })
+  staffTbl.innerHTML = h
+}
+function renderAvail() {
+  const D = days()
+  let h = `<tr><th class="l">${t('staff')}</th>${D.map(dayHead).join('')}</tr>`
+  S.staff.forEach(p => {
+    h += `<tr><td class="l">${esc(p.name)}</td>` + D.map(d => {
+      const a = availOf(p.id, d)
+      const txt = a.length === 0 ? '×' : a.length === S.shifts.length ? '○' : a.map(id => esc(short((S.shifts.find(s => s.id === id) || {}).name))).join('')
+      return `<td class="cell ${a.length === 0 ? 'x' : ''}" onclick="cycleAvail('${p.id}','${d}')">${txt}</td>`
+    }).join('') + '</tr>'
+  })
+  availTbl.innerHTML = S.staff.length ? h : `<tr><td>${t('noStaff')}</td></tr>`
+}
+
+function run() {
+  if (!S.staff.length) { alert(t('noStaff')); return }
+  if (typeof DEMO_LIMIT !== 'undefined' && !sampling && S.staff.length > DEMO_LIMIT) return demoStop(S.staff.length + ' staff')
+  const D = days()
+  const staff = S.staff.map(p => ({ id: p.id, maxDaysWeek: p.maxDaysWeek || 0, maxHoursMonth: p.maxHoursMonth || 0,
+    // 手動で「休」に固定した日は候補から外す
+    avail: Object.fromEntries(D.map(d => [d, (S.locked[d] && S.locked[d][p.id] === '') ? {} : Object.fromEntries(availOf(p.id, d).map(id => [id, true]))])) }))
+  const shifts = S.shifts.map(s => ({ ...s, need: Object.fromEntries(s.need.map((n, i) => [i, n])) }))
+  const locked = {}
+  for (const [d, m] of Object.entries(S.locked)) if (D.includes(d)) for (const [pid, sid] of Object.entries(m)) if (sid) (locked[d] ||= {})[pid] = sid
+  result = schedule({ days: D, shifts, staff, locked })
+  renderResult()
+}
+function cycleResult(pid, d) {
+  if (!result) return
+  const opts = [...S.shifts.map(s => s.id), '']
+  const cur = (result.assign[d] || {})[pid] || ''
+  const next = opts[(opts.indexOf(cur) + 1) % opts.length]
+  ;(result.assign[d] ||= {}); if (next) result.assign[d][pid] = next; else delete result.assign[d][pid]
+  ;(S.locked[d] ||= {})[pid] = next; save(); result.shortages = null; renderResult()
+}
+function hoursFor(pid) { let h = 0; for (const m of Object.values(result.assign)) { const s = S.shifts.find(x => x.id === m[pid]); if (s) h += hoursOf(s) } return Math.round(h * 10) / 10 }
+function renderResult() {
+  if (!result) { resultTbl.innerHTML = `<tr><td>${t('runFirst')}</td></tr>`; summary.innerHTML = ''; why.innerHTML = ''; return }
+  const D = days()
+  let h = `<tr><th class="l">${t('staff')}</th>${D.map(dayHead).join('')}<th>${t('daysCol')}</th><th>${t('hoursCol')}</th></tr>`
+  S.staff.forEach(p => {
+    let n = 0
+    h += `<tr><td class="l">${esc(p.name)}</td>` + D.map(d => {
+      const sid = (result.assign[d] || {})[p.id]; if (sid) n++
+      const s = S.shifts.find(x => x.id === sid); const lk = S.locked[d] && p.id in S.locked[d]
+      return `<td class="cell ${lk ? 'lock' : ''} ${s ? '' : 'x'}" title="${s ? esc(s.name + ' ' + s.start + '-' + s.end) : t('off')}" onclick="cycleResult('${p.id}','${d}')">${s ? esc(short(s.name)) : '－'}</td>`
+    }).join('') + `<td>${n}</td><td>${hoursFor(p.id)}h</td></tr>`
+  })
+  let totalMiss = 0
+  S.shifts.forEach(s => {
+    h += `<tr><th class="l">${esc(s.name)} ${t('placed')}</th>` + D.map(d => {
+      const need = s.need[new Date(d + 'T00:00:00').getDay()]
+      const got = Object.values(result.assign[d] || {}).filter(v => v === s.id).length
+      if (got < need) totalMiss += need - got
+      return `<td class="${got < need ? 'short' : need ? 'ok' : ''}">${need ? got + '/' + need : ''}</td>`
+    }).join('') + '<td></td><td></td></tr>'
+  })
+  resultTbl.innerHTML = h
+  summary.innerHTML = `<div><b>${S.staff.length} ${t('staffN')}</b><span>${t('staff')}</span></div><div><b>${D.length} ${t('periodN')}</b><span>${t('h1').slice(2)}</span></div>
+    <div><b style="color:${totalMiss ? 'var(--r)' : '#2E7D32'}">${totalMiss ? t('short')(totalMiss) : t('noShort')}</b><span>${t('shortLbl')}</span></div>
+    <div><b>${t('noOverlap')}</b><span>${t('noOverlapLbl')}</span></div>`
+  // 埋まらない理由（手動編集後は再計算前なので出さない）
+  const sh = result.shortages || []
+  why.innerHTML = sh.length ? `<b>${t('whyTitle')}</b>` + sh.map(x => `<li>${fmtDate(x.date)} ${esc((S.shifts.find(s => s.id === x.shiftId) || {}).name)} ×${x.missing} — ${t('why')[x.why]}</li>`).join('') : ''
+}
+
+function exportCSV() {
+  if (!result) return alert(t('runFirst'))
+  const D = days(), rows = [[t('staff'), ...D, t('daysCol'), t('hoursCol')]]
+  S.staff.forEach(p => { let n = 0; rows.push([p.name, ...D.map(d => { const s = S.shifts.find(x => x.id === (result.assign[d] || {})[p.id]); if (s) n++; return s ? `${s.name}(${s.start}-${s.end})` : t('off') }), n, hoursFor(p.id)]) })
+  const csv = '\uFEFF' + rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\r\n')  // BOMでExcelの文字化け防止
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = `shift_${S.start}.csv`; a.click()
+}
+
+function addShift() { S.shifts.push({ id: uid('s'), name: t('newShift'), start: '10:00', end: '18:00', need: [1,1,1,1,1,1,1] }); save(); renderAll() }
+function delShift(k) { S.shifts.splice(k, 1); save(); result = null; renderAll() }
+function addStaff() { S.staff.push({ id: uid('p'), name: t('staffX') + (S.staff.length + 1), maxDaysWeek: null, maxHoursMonth: null }); save(); renderAll() }
+function delStaff(k) { delete S.avail[S.staff[k].id]; S.staff.splice(k, 1); save(); result = null; renderAll() }
+function resetAll() { const l = S.lang; S = blank(); S.lang = l; result = null; save(); renderAll() }
+let sampling = false
+function loadSample() {
+  const l = S.lang; S = blank(); S.lang = l; S.ndays = 28
+  S.shifts = [{ id: 's1', name: t('sampleShifts')[0], start: '09:00', end: '14:00', need: [2,1,1,1,1,2,3] }, { id: 's2', name: t('sampleShifts')[1], start: '14:00', end: '22:00', need: [2,2,2,2,2,3,3] }]
+  S.staff = t('sampleNames').map((n, i) => ({ id: 'p' + i, name: n, maxDaysWeek: i < 2 ? 5 : 3, maxHoursMonth: i < 2 ? 160 : 80 }))
+  days().forEach((d, j) => S.staff.forEach((p, i) => {
+    const a = [(i + j) % 3 !== 0 && 's1', (i * 2 + j) % 4 !== 0 && 's2'].filter(Boolean)
+    if (a.length < 2) (S.avail[p.id] ||= {})[d] = a
+  }))
+  sampling = true; result = null; save(); renderAll(); run(); sampling = false
+}
+function renderAll() {
+  document.documentElement.lang = S.lang; lang.value = S.lang
+  document.querySelectorAll('[data-t]').forEach(el => { el.textContent = t(el.dataset.t) })
+  start.value = S.start; ndays.value = S.ndays; renderShifts(); renderStaff(); renderAvail(); renderResult()
+}
+start.onchange = () => { S.start = start.value; save(); result = null; renderAll() }
+ndays.onchange = () => { S.ndays = Math.min(62, Math.max(1, +ndays.value || 28)); save(); result = null; renderAll() }
+renderAll()
+const hp = new URLSearchParams(location.hash.slice(1))                 // 紹介用スクリーンショット: #sample&lang=ja
+if (hp.has('sample')) { if (hp.get('lang')) S.lang = hp.get('lang'); loadSample() }
+</script>
+</body>
+</html>
