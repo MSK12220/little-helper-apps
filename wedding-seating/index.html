@@ -28,6 +28,7 @@ table.list{border-collapse:collapse}table.list th,table.list td{border:1px solid
 .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--mut);margin:6px 0 12px}
 .escort{columns:3 220px;font-size:13px;line-height:1.8}.del{border:0;background:none;color:#B33;padding:0 6px}
 @media print{header,.noprint{display:none}body{background:#fff}section{box-shadow:none;padding:0;break-inside:avoid}main{padding:0}.chip{cursor:default}}
+.filebtn{display:inline-block;border:1px solid #CCC;border-radius:8px;padding:7px 12px;cursor:pointer;background:#fff;font-weight:600}.maps{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px;margin:10px 0}.maps label{display:flex;flex-direction:column;font-size:13px;gap:3px}
 </style>
 </head>
 <body>
@@ -60,6 +61,9 @@ function demoStop(what) { alert('Free demo handles up to 40. You have ' + what +
     </div>
     <textarea id="paste" placeholder="Sarah Jones, Jones family, bride family&#10;Tom Jones, Jones family, bride family&#10;Mike Chen, , groom work; football"></textarea>
     <div class="row" style="margin-top:8px"><button onclick="importPaste()">Update guest list</button><span id="gcount" class="mut"></span></div>
+    <div class="row" style="margin-top:10px"><label class="filebtn">📄 Import a guest list file (CSV)<input type="file" id="csvFile" accept=".csv,.tsv,.txt,text/csv" onchange="readCSV(this.files[0])" hidden></label>
+      <span class="mut">Exported from Zola, The Knot, Joy, WeddingWire, Excel or Google Sheets (File → Download → CSV)</span></div>
+    <div id="mapBox" style="display:none;margin-top:10px"></div>
   </section>
 
   <section class="noprint">
@@ -73,8 +77,14 @@ function demoStop(what) { alert('Free demo handles up to 40. You have ' + what +
       <button class="pri" onclick="run()">✨ Auto-arrange seats</button>
       <button onclick="exportCSV()">Save CSV</button>
       <button onclick="window.print()">Print</button>
+      <button onclick="signBox.style.display=signBox.style.display?'':'none'">🪧 Seating sign</button>
       <span id="busy" class="mut"></span>
     </div>
+    <div id="signBox" class="card noprint" style="display:none;max-width:none;margin-bottom:10px"><b>Print a seating sign</b> <span class="mut">— the big poster at the entrance. Print at A3/A2 or tabloid, or save as PDF for a print shop.</span>
+      <div class="row" style="margin-top:8px">Title <input id="sgTitle" value="Please find your seat" style="width:220px"> Names <input id="sgSub" placeholder="Emma &amp; Liam · June 12, 2027" style="width:240px">
+        Layout <select id="sgMode"><option value="tables">by table</option><option value="az">A–Z (name → table)</option></select>
+        Style <select id="sgStyle"><option value="classic">classic</option><option value="modern">modern</option><option value="garden">garden</option></select>
+        <button class="pri" onclick="printSign()">Open sign</button></div></div>
     <div class="mut noprint">Drag a guest onto another table to move them — they get pinned there (📌) and stay put when you auto-arrange again. Couples and families move together.</div>
     <h2 style="margin-top:12px">④ Seating plan</h2>
     <div id="msgs"></div>
@@ -94,7 +104,7 @@ function demoStop(what) { alert('Free demo handles up to 40. You have ' + what +
 // Rules: same `party` always sits together (couples, families). `apart` pairs never share a table (when possible).
 // Goal: seat people who share a group tag together; avoid leaving someone alone with no one they know.
 
-const W = { pair: 10, lonely: 150, apart: 1000, unseated: 500 }  // sitting with only strangers is the thing guests remember, so it outweighs several extra pairs
+const W = { pair: 10, lonely: 150, alone: 400, apart: 1000, unseated: 500 }  // sitting with only strangers is the thing guests remember, so it outweighs several extra pairs
 
 function arrange({ tables, guests, apart = [], seed = 1, iters = 30000 }) {
   let x = seed >>> 0 || 1; const rnd = () => (x = (x * 1664525 + 1013904223) >>> 0) / 4294967296
@@ -133,10 +143,13 @@ function arrange({ tables, guests, apart = [], seed = 1, iters = 30000 }) {
         if (shared || (ga.party && ga.party === gb.party)) knows = true
         if (b > a) { s += W.pair * shared; if (apartSet.has(ga.id + '|' + gb.id)) s -= W.apart }
       }
-      if (!knows && ids.length > 1) s -= W.lonely
+      // alone at a table counts as lonely too (the demo once left one guest at an empty table) — but not while the greedy start
+      // is filling empty tables, where it would make 'join a stranger' tie with 'open a new table' and start from a bad mix
+      if (!knows) s -= ids.length > 1 ? W.lonely : greedy ? 0 : W.alone
     }
     return s
   }
+  let greedy = true
   // 2) greedy start: fixed units first, then biggest units into the table where they fit best
   const order = [...units].sort((a, b) => (b.fixed ? 1 : 0) - (a.fixed ? 1 : 0) || b.size - a.size || rnd() - 0.5)
   for (const u of order) {
@@ -150,6 +163,7 @@ function arrange({ tables, guests, apart = [], seed = 1, iters = 30000 }) {
     }
     place(u, best)
   }
+  greedy = false
   // 3) improve with simulated annealing: move a unit, or swap two units
   const movable = units.filter(u => !u.fixed || where[u.i] !== u.fixed)
   const tids = tables.map(t => t.id)
@@ -185,12 +199,60 @@ function arrange({ tables, guests, apart = [], seed = 1, iters = 30000 }) {
   const lonely = []
   for (const t of tids) {
     const ids = members[t].flatMap(u => u.ids)
-    ids.forEach(id => { const g = byId[id]; if (ids.length > 1 && !ids.some(o => o !== id && (g.tags.some(tg => byId[o].tags.includes(tg)) || (g.party && g.party === byId[o].party)))) lonely.push(g.name) })
+    ids.forEach(id => { const g = byId[id]; if (!ids.some(o => o !== id && (g.tags.some(tg => byId[o].tags.includes(tg)) || (g.party && g.party === byId[o].party)))) lonely.push(g.name) })
   }
   return { seat, score: bestTotal, warnings, lonely }
 }
 
-if (typeof module !== 'undefined') module.exports = { arrange }
+// ---- Guest list import: CSV exports from wedding sites (Zola, The Knot, Joy…) or any spreadsheet.
+// Their exact headers aren't documented, so columns are guessed from header words and the user can correct the guess.
+function parseCSV(text) {
+  text = text.replace(/^\uFEFF/, '')
+  const delim = (text.split('\n')[0].match(/\t/g) || []).length > (text.split('\n')[0].match(/,/g) || []).length ? '\t' : ','
+  const rows = []; let row = [], cell = '', q = false
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]
+    if (q) { if (c === '"') { if (text[i + 1] === '"') { cell += '"'; i++ } else q = false } else cell += c }
+    else if (c === '"') q = true
+    else if (c === delim) { row.push(cell); cell = '' }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(cell); rows.push(row); row = []; cell = '' }
+    else cell += c
+  }
+  if (cell || row.length) { row.push(cell); rows.push(row) }
+  return rows.map(r => r.map(v => v.trim())).filter(r => r.some(Boolean))
+}
+const ROLES = {
+  first: /^(guest )?first( name)?$|given|^first/i, last: /^(guest )?last( name)?$|surname|family name|^last/i,
+  name: /^(guest |full )?name$|^guest$|full name|guest name/i,
+  pfirst: /(partner|spouse|plus.?one|guest 2|\+1).*first/i, plast: /(partner|spouse|plus.?one|guest 2|\+1).*last/i,
+  pname: /^(partner|spouse|plus.?one|\+1)( name)?$/i,
+  party: /household|party|invit|family id|group id|address(ee)? name/i,
+  groups: /^(group|groups|tag|tags|side|relationship|category|circle|how .* know|affiliation|list)s?$/i,
+  rsvp: /rsvp|attend|status|response|coming/i,
+}
+function detectColumns(header) {
+  const m = {}
+  for (const role of ['pfirst', 'plast', 'pname', 'first', 'last', 'name', 'party', 'rsvp', 'groups'])
+    m[role] = header.findIndex((h, i) => ROLES[role].test(h) && !Object.values(m).includes(i))
+  return m
+}
+const DECLINED = /declin|regret|not attending|^no$|can'?t|cannot|won'?t/i
+function guestLines(rows, m, skipDeclined = true) {
+  const get = (r, k) => (m[k] >= 0 ? (r[m[k]] || '') : '').replace(/[,;\t]/g, ' ').replace(/\s+/g, ' ').trim()
+  const full = (r, f, l, n) => get(r, n) || [get(r, f), get(r, l)].filter(Boolean).join(' ')
+  const out = []
+  rows.slice(1).forEach(r => {
+    if (skipDeclined && m.rsvp >= 0 && DECLINED.test(r[m.rsvp] || '')) return
+    const a = full(r, 'first', 'last', 'name'); if (!a) return
+    const b = full(r, 'pfirst', 'plast', 'pname')
+    const party = get(r, 'party') || (b ? a + ' & ' + b : '')
+    const groups = m.groups >= 0 ? (r[m.groups] || '').split(/[;,/|]/).map(x => x.trim()).filter(Boolean).join('; ') : ''
+    out.push(`${a}, ${party}, ${groups}`); if (b) out.push(`${b}, ${party}, ${groups}`)
+  })
+  return out
+}
+
+if (typeof module !== 'undefined') module.exports = { arrange, parseCSV, detectColumns, guestLines }
 
 </script>
 <script>
@@ -234,6 +296,31 @@ function importPaste() {
   }).filter(g => g.name)
   const ids = new Set(S.guests.map(g => g.id)); S.apart = S.apart.filter(([a, b]) => ids.has(a) && ids.has(b))
   S.raw = paste.value; seat = null; save(); renderAll()
+}
+let csvRows = null, csvMap = null
+const ROLE_LABELS = { first: 'First name', last: 'Last name', name: 'Full name', pfirst: 'Partner / +1 first name', plast: 'Partner / +1 last name', pname: 'Partner / +1 full name',
+  party: 'Household / party', groups: 'Group / side / tags', rsvp: 'RSVP status' }
+function readCSV(file) {
+  if (!file) return
+  file.text().then(t => { csvRows = parseCSV(t); csvFile.value = ''
+    if (csvRows.length < 2) { mapBox.style.display = ''; mapBox.innerHTML = '<div class="warn">That file has no guest rows.</div>'; return }
+    csvMap = detectColumns(csvRows[0]); renderMap() })
+}
+function renderMap() {
+  const h = csvRows[0], opt = k => '<option value="-1">— none —</option>' + h.map((x, i) => `<option value="${i}" ${csvMap[k] === i ? 'selected' : ''}>${esc(x || 'Column ' + (i + 1))}</option>`).join('')
+  const lines = guestLines(csvRows, csvMap, skipDec.checked !== false)
+  mapBox.style.display = ''
+  mapBox.innerHTML = `<div class="card" style="max-width:none"><b>Check the columns</b> <span class="mut">— we guessed them from the file's headers; fix any that are wrong.</span>
+    <div class="maps">${Object.keys(ROLE_LABELS).map(k => `<label>${ROLE_LABELS[k]}<select onchange="csvMap.${k}=+this.value;renderMap()">${opt(k)}</select></label>`).join('')}</div>
+    <label><input type="checkbox" id="skipDec2" ${skipDec.checked ? 'checked' : ''} onchange="skipDec.checked=this.checked;renderMap()"> Leave out guests who declined</label>
+    <div class="mut" style="margin:6px 0">${lines.length} guests found. First few: ${lines.slice(0, 3).map(l => esc(l.split(',')[0])).join(', ')}${lines.length > 3 ? '…' : ''}</div>
+    <button class="pri" onclick="useCSV()">Use these ${lines.length} guests</button> <button onclick="mapBox.style.display='none'">Cancel</button></div>`
+}
+const skipDec = { checked: true }
+function useCSV() {
+  const lines = guestLines(csvRows, csvMap, skipDec.checked)
+  if (!lines.length) return
+  paste.value = lines.join('\n'); importPaste(); mapBox.style.display = 'none'
 }
 function addApart() { const a = apA.value, b = apB.value; if (!a || !b || a === b) return; S.apart.push([a, b]); save(); renderApart() }
 function renderApart() {
@@ -299,6 +386,27 @@ function exportCSV() {
   S.guests.filter(g => !seat[g.id]).forEach(g => rows.push(['(unseated)', g.name, g.party, g.tags.join('; ')]))
   const csv = '\uFEFF' + rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\r\n')
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = 'seating-plan.csv'; a.click()
+}
+function printSign() {
+  if (!seat) { msgs.innerHTML = '<div class="warn">Press "Auto-arrange seats" first.</div>'; return }
+  const st = { classic: ['#FBF8F3', '#2E2A26', '#A8865B', "Georgia, 'Times New Roman', serif"], modern: ['#FFFFFF', '#1D1D1F', '#1D1D1F', "'Helvetica Neue', Arial, sans-serif"],
+               garden: ['#F4F7F1', '#2F4A3A', '#7A9A6B', "Georgia, serif"] }[sgStyle.value]
+  const tn = Object.fromEntries(S.tables.map(t => [t.id, t.name]))
+  const body = sgMode.value === 'az'
+    ? `<div class="az">${[...S.guests].filter(g => seat[g.id]).sort((a, b) => a.name.localeCompare(b.name)).map(g => `<div><span>${esc(g.name)}</span><b>${esc(tn[seat[g.id]])}</b></div>`).join('')}</div>`
+    : `<div class="grid">${S.tables.map(t => { const gs = S.guests.filter(g => seat[g.id] === t.id).sort((a, b) => a.name.localeCompare(b.name)); return gs.length ? `<div class="t"><h2>${esc(t.name)}</h2>${gs.map(g => `<div>${esc(g.name)}</div>`).join('')}</div>` : '' }).join('')}</div>`
+  const w = window.open('', '_blank'); if (!w) return
+  // a separate window so the poster prints alone, at whatever paper size the user picks
+  w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(sgTitle.value)}</title><style>
+    @page{margin:12mm}body{margin:0;padding:28px;background:${st[0]};color:${st[1]};font-family:${st[3]};-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    h1{text-align:center;font-weight:400;font-size:44px;margin:6px 0;letter-spacing:.02em}.sub{text-align:center;color:${st[2]};font-size:18px;letter-spacing:.15em;text-transform:uppercase;margin-bottom:26px}
+    .rule{width:120px;height:1px;background:${st[2]};margin:14px auto 22px}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:22px 26px}
+    .t{break-inside:avoid;text-align:center}.t h2{font-weight:400;font-size:20px;color:${st[2]};border-bottom:1px solid ${st[2]};padding-bottom:4px;margin:0 0 6px}.t div{font-size:15px;line-height:1.55}
+    .az{columns:4 180px;column-gap:28px}.az div{display:flex;justify-content:space-between;gap:8px;font-size:15px;line-height:1.7;break-inside:avoid;border-bottom:1px dotted ${st[2]}55}.az b{font-weight:400;color:${st[2]}}
+    .tip{font:13px sans-serif;text-align:center;margin-bottom:14px;color:#888}@media print{.tip{display:none}}</style></head><body>
+    <div class="tip">Use your browser's Print (⌘P / Ctrl+P). Pick a large paper size, or "Save as PDF" for a print shop.</div>
+    <h1>${esc(sgTitle.value)}</h1>${sgSub.value ? `<div class="sub">${esc(sgSub.value)}</div>` : '<div class="rule"></div>'}${body}</body></html>`)
+  w.document.close()
 }
 function resetAll() { S = blank(); seat = null; lastWarn = null; save(); renderAll() }
 let sampling = false

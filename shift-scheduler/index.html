@@ -68,6 +68,7 @@ function demoStop(what) { alert('Free demo handles up to 5. You have ' + what + 
     <div class="row noprint" style="margin-bottom:12px">
       <button class="pri" onclick="run()" data-t="run"></button>
       <button onclick="exportCSV()" data-t="csv"></button>
+      <span style="white-space:nowrap"><button onclick="exportICS()" data-t="ics"></button><select id="icsWho" onfocus="fillWho()" style="margin-left:4px"><option value="" data-t="everyone"></option></select></span>
       <button onclick="window.print()" data-t="print"></button>
       <span class="legend" data-t="editHint"></span>
     </div>
@@ -184,7 +185,31 @@ function schedule(input) {
   return { assign: r.assign, hours: r.hours, shortages }
 }
 
-if (typeof module !== 'undefined') module.exports = { schedule, hoursOf, weekKey }
+// ---- Calendar file (.ics) so people can add their shifts/games to Google Calendar, iPhone, Outlook.
+// Times are "floating" (no time zone) on purpose: they show at the same clock time wherever the phone is.
+function icsFile(events, name) {
+  const esc = s => String(s).replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/([,;])/g, '\\$1')
+  const d8 = d => d.replace(/-/g, ''), t6 = t => t.replace(':', '') + '00'
+  const next = d => { const x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() + 1); return x.toISOString().slice(0, 10) }
+  const plus = (t, min) => { const m = (+t.slice(0, 2)) * 60 + (+t.slice(3, 5)) + min; return { t: String(Math.floor(m / 60) % 24).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'), day: m >= 1440 } }
+  const fold = l => l.length <= 74 ? l : l.match(/.{1,73}/g).join('\r\n ')
+  const now = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z'
+  const out = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Little Helper Apps//EN', 'CALSCALE:GREGORIAN', 'X-WR-CALNAME:' + esc(name)]
+  events.forEach((e, i) => {
+    out.push('BEGIN:VEVENT', 'UID:' + e.uid + '-' + i + '@littlehelperapps', 'DTSTAMP:' + now, 'SUMMARY:' + esc(e.title))
+    if (!e.start) out.push('DTSTART;VALUE=DATE:' + d8(e.date), 'DTEND;VALUE=DATE:' + d8(next(e.date)))
+    else {
+      const end = e.end ? { t: e.end, day: e.end <= e.start } : plus(e.start, e.minutes || 90)  // end before start = overnight shift
+      out.push('DTSTART:' + d8(e.date) + 'T' + t6(e.start), 'DTEND:' + d8(end.day ? next(e.date) : e.date) + 'T' + t6(end.t))
+    }
+    if (e.where) out.push('LOCATION:' + esc(e.where))
+    out.push('END:VEVENT')
+  })
+  out.push('END:VCALENDAR')
+  return out.map(fold).join('\r\n') + '\r\n'
+}
+
+if (typeof module !== 'undefined') module.exports = { schedule, hoursOf, weekKey, icsFile }
 
 </script>
 <script>
@@ -195,7 +220,7 @@ const I18N = {
     h3: '③ Staff', h3s: 'Leave a limit blank for no limit', addStaff: '+ Add staff',
     h4: '④ Availability', h4s: 'Click a cell to cycle: any shift → one shift → off',
     legend: '○ = any shift OK  /  a letter = only that shift  /  × = day off requested',
-    run: '⚡ Build schedule', csv: 'Save CSV', print: 'Print',
+    run: '⚡ Build schedule', csv: 'Save CSV', ics: '📅 Calendar file', everyone: 'everyone', print: 'Print',
     editHint: 'Click a result cell to change it by hand — it gets locked (bold border) and stays put when you rebuild.',
     h5: '⑤ Schedule', name: 'Name', start: 'Start', end: 'End', del: 'Delete', maxDays: 'Max days / week', maxHours: 'Max hours / period',
     staff: 'Staff', daysCol: 'Days', hoursCol: 'Hours', placed: 'filled / needed', noStaff: 'Add staff first.',
@@ -212,7 +237,7 @@ const I18N = {
     h3: '③ スタッフ', h3s: '上限は空欄なら制限なし', addStaff: '＋ スタッフを追加',
     h4: '④ 希望シフト', h4s: 'マスをクリックで切り替え（全部OK → シフト別 → ×）',
     legend: '○ = どのシフトでもOK　／　文字 = そのシフトだけOK　／　× = 休み希望',
-    run: '⚡ 自動作成', csv: 'CSVで保存', print: '印刷',
+    run: '⚡ 自動作成', csv: 'CSVで保存', ics: '📅 カレンダー用ファイル', everyone: '全員', print: '印刷',
     editHint: '結果のマスをクリックすると手動で変更・固定できます（太枠 = 固定）。固定したマスは次の自動作成でもそのまま残ります。',
     h5: '⑤ シフト表', name: '名前', start: '開始', end: '終了', del: '削除', maxDays: '週の最大日数', maxHours: '期間の最大時間',
     staff: 'スタッフ', daysCol: '日数', hoursCol: '時間', placed: '配置/必要', noStaff: 'スタッフを追加してください',
@@ -352,6 +377,15 @@ function exportCSV() {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = `shift_${S.start}.csv`; a.click()
 }
 
+function fillWho() { const v = icsWho.value; icsWho.innerHTML = `<option value="">${t('everyone')}</option>` + S.staff.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join(''); icsWho.value = v }
+function exportICS() {
+  if (!result) return alert(t('runFirst'))
+  const who = S.staff.filter(p => !icsWho.value || p.id === icsWho.value), ev = []
+  days().forEach(d => who.forEach(p => { const s = S.shifts.find(x => x.id === (result.assign[d] || {})[p.id])
+    if (s) ev.push({ uid: d + p.id, title: (who.length > 1 ? p.name + ': ' : '') + s.name, date: d, start: s.start, end: s.end }) }))
+  const name = who.length === 1 ? who[0].name : t('title')
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([icsFile(ev, name)], { type: 'text/calendar' })); a.download = `shifts_${who.length === 1 ? who[0].name : 'all'}_${S.start}.ics`; a.click()
+}
 function addShift() { S.shifts.push({ id: uid('s'), name: t('newShift'), start: '10:00', end: '18:00', need: [1,1,1,1,1,1,1] }); save(); renderAll() }
 function delShift(k) { S.shifts.splice(k, 1); save(); result = null; renderAll() }
 function addStaff() { S.staff.push({ id: uid('p'), name: t('staffX') + (S.staff.length + 1), maxDaysWeek: null, maxHoursMonth: null }); save(); renderAll() }

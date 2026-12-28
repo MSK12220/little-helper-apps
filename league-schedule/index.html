@@ -68,6 +68,7 @@ function demoStop(what) { alert('Free demo handles up to 6. You have ' + what + 
     <div class="row noprint">
       <button class="pri" onclick="run()">⚡ Build schedule</button>
       <button onclick="exportCSV()">Save CSV</button>
+      <button onclick="exportICS()" title="Add games to Google Calendar, iPhone or Outlook. Uses the team filter.">📅 Calendar file</button>
       <button onclick="window.print()">Print</button>
       Show <select id="only" onchange="renderSchedule()"><option value="">all teams</option></select>
     </div>
@@ -178,7 +179,31 @@ function standings(teams, results, pts = { w: 3, d: 1, l: 0 }) {
   return Object.values(row).sort((a, b) => b.pts - a.pts || b.gd - a.gd || b.gf - a.gf || a.team.localeCompare(b.team))
 }
 
-if (typeof module !== 'undefined') module.exports = { roundRobin, planDates, slotGames, buildSchedule, standings }
+// ---- Calendar file (.ics) so people can add their shifts/games to Google Calendar, iPhone, Outlook.
+// Times are "floating" (no time zone) on purpose: they show at the same clock time wherever the phone is.
+function icsFile(events, name) {
+  const esc = s => String(s).replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/([,;])/g, '\\$1')
+  const d8 = d => d.replace(/-/g, ''), t6 = t => t.replace(':', '') + '00'
+  const next = d => { const x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() + 1); return x.toISOString().slice(0, 10) }
+  const plus = (t, min) => { const m = (+t.slice(0, 2)) * 60 + (+t.slice(3, 5)) + min; return { t: String(Math.floor(m / 60) % 24).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'), day: m >= 1440 } }
+  const fold = l => l.length <= 74 ? l : l.match(/.{1,73}/g).join('\r\n ')
+  const now = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z'
+  const out = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Little Helper Apps//EN', 'CALSCALE:GREGORIAN', 'X-WR-CALNAME:' + esc(name)]
+  events.forEach((e, i) => {
+    out.push('BEGIN:VEVENT', 'UID:' + e.uid + '-' + i + '@littlehelperapps', 'DTSTAMP:' + now, 'SUMMARY:' + esc(e.title))
+    if (!e.start) out.push('DTSTART;VALUE=DATE:' + d8(e.date), 'DTEND;VALUE=DATE:' + d8(next(e.date)))
+    else {
+      const end = e.end ? { t: e.end, day: e.end <= e.start } : plus(e.start, e.minutes || 90)  // end before start = overnight shift
+      out.push('DTSTART:' + d8(e.date) + 'T' + t6(e.start), 'DTEND:' + d8(end.day ? next(e.date) : e.date) + 'T' + t6(end.t))
+    }
+    if (e.where) out.push('LOCATION:' + esc(e.where))
+    out.push('END:VEVENT')
+  })
+  out.push('END:VCALENDAR')
+  return out.map(fold).join('\r\n') + '\r\n'
+}
+
+if (typeof module !== 'undefined') module.exports = { roundRobin, planDates, slotGames, buildSchedule, standings, icsFile }
 
 </script>
 <script>
@@ -258,6 +283,14 @@ function exportCSV() {
   S.sched.days.forEach(d => d.games.forEach(g => { const s = S.scores[gid(g)] || ['', '']; rows.push([d.date, d.round, g.time, g.court, g.home, s[0], s[1], g.away]) }))
   const csv = '\uFEFF' + rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\r\n')
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = 'league-schedule.csv'; a.click()
+}
+function exportICS() {
+  if (!S.sched) return
+  const ts = list(S.times).sort(), gap = ts.length > 1 ? (+ts[1].slice(0, 2) * 60 + +ts[1].slice(3, 5)) - (+ts[0].slice(0, 2) * 60 + +ts[0].slice(3, 5)) : 90
+  const ev = []; S.sched.days.forEach(d => { if (!/^\d{4}-/.test(d.date)) return
+    d.games.forEach(g => { if (only.value && g.home !== only.value && g.away !== only.value) return
+      ev.push({ uid: d.date + g.home + g.away, title: `${g.home} vs ${g.away}`, date: d.date, start: /^\d\d:\d\d$/.test(g.time) ? g.time : '', minutes: gap > 0 ? gap : 90, where: g.court }) }) })
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([icsFile(ev, only.value || 'League schedule')], { type: 'text/calendar' })); a.download = (only.value || 'league') + '-schedule.ics'; a.click()
 }
 function renderAll() {
   const teams = S.sched ? S.sched.teams : []
