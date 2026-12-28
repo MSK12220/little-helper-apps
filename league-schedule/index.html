@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Free League Schedule Maker — Round Robin Fixtures & Standings (Demo)</title>
+<meta name="description" content="Make a round robin league schedule in one click: balanced home and away, avoids dates teams can't play, fits your fields and times, and keeps standings from scores. Free demo.">
+<style>
+:root{--g:#2F5D8A;--g2:#EAF1F8;--r:#B03A2E;--ink:#1F2A36;--mut:#6B7785;--bg:#F5F8FB}
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,'Segoe UI',sans-serif;background:var(--bg);color:var(--ink);font-size:14px}
+header{background:var(--g);color:#fff;padding:14px 22px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header h1{font-size:20px;margin:0}header .sp{flex:1}
+button,select{font:inherit;border-radius:8px;padding:7px 12px;cursor:pointer;background:#fff;color:var(--ink);border:1px solid #D3DCE6}
+button.pri{background:#E07A2F;color:#fff;border:0;font-weight:700}
+main{padding:18px 22px;display:grid;gap:18px;max-width:1200px}
+section{background:#fff;border-radius:14px;padding:16px 18px;box-shadow:0 2px 10px rgba(0,0,0,.05)}
+h2{font-size:16px;margin:0 0 10px}h2 small{font-weight:400;color:var(--mut);margin-left:8px}
+input,textarea{font:inherit;border:1px solid #D3DCE6;border-radius:6px;padding:5px 7px}input[type=number]{width:64px}
+textarea{width:100%;font-family:ui-monospace,Menlo,monospace;font-size:13px}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:6px 0}.mut{color:var(--mut);font-size:12px}
+table.t{border-collapse:collapse;width:100%}table.t th,table.t td{border-bottom:1px solid #E6ECF2;padding:6px 8px;text-align:left}table.t th{background:var(--g2);font-size:12px}
+.day{margin:14px 0 4px;font-weight:700;color:var(--g)}.day span{color:var(--mut);font-weight:400;font-size:12px;margin-left:8px}
+.sc{width:44px;text-align:center}.num{text-align:center!important}
+.warn{background:#FDF0EE;border-radius:10px;padding:10px 14px;color:var(--r);line-height:1.7;margin-bottom:10px}.okmsg{color:#2E7D32;font-weight:700;margin-bottom:10px}
+.bad{color:var(--r);font-weight:700}
+@media print{header,.noprint{display:none}body{background:#fff}section{box-shadow:none;padding:0}main{padding:0}input.sc{border:0}}
+</style>
+</head>
+<body>
+<div style="background:#2E2A26;color:#fff;text-align:center;padding:8px;font:14px sans-serif">Free demo (up to 6) · <a style="color:#FFD27A;font-weight:700" href="https://littlehelperapps.gumroad.com/l/league-schedule" target="_blank">Get the full version — one-time payment</a></div>
+<script>
+const DEMO_LIMIT = 6, BUY_URL = 'https://littlehelperapps.gumroad.com/l/league-schedule'
+function demoStop(what) { alert('Free demo handles up to 6. You have ' + what + '.\nGet the full version (one-time payment, no subscription) on the next page.'); window.open(BUY_URL, '_blank') }
+</script>
+<header>
+  <h1>League Schedule Maker</h1><span class="sp"></span>
+  <button onclick="loadSample()">Load sample</button>
+  <button onclick="if(confirm('Delete everything you entered?'))resetAll()">Clear all</button>
+</header>
+<main>
+  <section class="noprint">
+    <div class="cols">
+      <div>
+        <h2>① Teams<small>one per line</small></h2>
+        <textarea id="teamsIn" rows="9" placeholder="Lions&#10;Tigers&#10;Bears"></textarea>
+      </div>
+      <div>
+        <h2>② Season</h2>
+        <div class="row">First game day <input type="date" id="start"></div>
+        <div class="row">Play every <input type="number" id="every" min="1" value="1"> week(s)</div>
+        <div class="row">Each pair plays <select id="legs"><option value="1">once</option><option value="2">twice (home & away)</option></select></div>
+        <div class="row">Courts / fields <input id="courts" style="flex:1" placeholder="Field A, Field B"></div>
+        <div class="row">Start times <input id="times" style="flex:1" placeholder="10:00, 12:00"></div>
+        <div class="row">Points: win <input type="number" id="pw" value="3"> draw <input type="number" id="pd" value="1"> loss <input type="number" id="pl" value="0"></div>
+      </div>
+      <div>
+        <h2>③ Days off<small>optional</small></h2>
+        <div class="mut">No games on these dates (holidays), one per line:</div>
+        <textarea id="skipIn" rows="3" placeholder="2027-04-03"></textarea>
+        <div class="mut" style="margin-top:8px">Team can't play on a date — <b>Team: date, date</b></div>
+        <textarea id="blackIn" rows="4" placeholder="Lions: 2027-03-13, 2027-04-10"></textarea>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="row noprint">
+      <button class="pri" onclick="run()">⚡ Build schedule</button>
+      <button onclick="exportCSV()">Save CSV</button>
+      <button onclick="window.print()">Print</button>
+      Show <select id="only" onchange="renderSchedule()"><option value="">all teams</option></select>
+    </div>
+    <div class="mut noprint">Type scores into the schedule as games are played — the standings update instantly. Rebuilding keeps scores for games that still exist.</div>
+    <h2 style="margin-top:12px">④ Schedule</h2>
+    <div id="msgs"></div>
+    <div id="sched"><span class="mut">Enter teams and press "Build schedule".</span></div>
+  </section>
+
+  <section>
+    <h2>⑤ Standings</h2>
+    <div id="table"></div>
+  </section>
+</main>
+
+<script>
+// League schedule engine (browser + Node, no dependencies)
+
+// Circle method: every team meets every other once per leg. Odd count -> a BYE slot (null).
+function roundRobin(teams, legs = 1) {
+  const t = teams.length % 2 ? [...teams, null] : [...teams]
+  const n = t.length, half = n / 2, rounds = []
+  let arr = [...t]
+  for (let r = 0; r < n - 1; r++) {
+    const games = []
+    for (let i = 0; i < half; i++) {
+      const h = arr[i], a = arr[n - 1 - i]
+      if (h !== null && a !== null) games.push([h, a])
+    }
+    rounds.push(games)
+    arr = [arr[0], arr[n - 1], ...arr.slice(1, n - 1)]
+  }
+  // home goes to whoever has hosted less so far (tie: whoever was away last time) -> counts differ by at most ~1
+  const homes = {}, last = {}
+  for (const g of rounds) g.forEach((pair, k) => {
+    let [h, a] = pair; const hh = homes[h] || 0, ha = homes[a] || 0
+    if (ha < hh || (ha === hh && last[a] === 'away' && last[h] !== 'away')) [h, a] = [a, h]
+    g[k] = [h, a]; homes[h] = (homes[h] || 0) + 1; last[h] = 'home'; last[a] = 'away'
+  })
+  // then fix leftovers: flip a chain of games from the busiest host to the least busy one
+  const games = rounds.flat(), teamsIn = [...new Set(games.flat())]
+  for (let it = 0; it < 200; it++) {
+    const hc = t => games.filter(g => g[0] === t).length
+    const by = [...teamsIn].sort((x, y) => hc(y) - hc(x)), top = by[0], low = by[by.length - 1]
+    if (hc(top) - hc(low) <= 1) break
+    const prev = { [top]: null }, q = [top]                // BFS along "x hosts y" edges
+    while (q.length && !(low in prev)) { const x = q.shift(); games.forEach(g => { if (g[0] === x && !(g[1] in prev)) { prev[g[1]] = g; q.push(g[1]) } }) }
+    if (!(low in prev)) break
+    for (let y = low; prev[y]; ) { const g = prev[y]; const x = g[0]; g[0] = g[1]; g[1] = x; y = x }
+  }
+  const all = [...rounds]
+  for (let l = 1; l < legs; l++) all.push(...rounds.map(g => g.map(([h, a]) => l % 2 ? [a, h] : [h, a])))
+  return all
+}
+
+// Give each round a date so blacked-out teams don't play that day (or as few as possible).
+// Walks the calendar: each date takes the earliest unplayed round that has no conflict there;
+// a date is skipped only while there are spare dates left. Keeps the season compact and in order.
+// ponytail: greedy, may miss a conflict-free plan that needs look-ahead; upgrade to bipartite matching if users hit it
+function planDates(rounds, dates, blackout = {}) {
+  const cost = (r, d) => rounds[r].reduce((c, [h, a]) => c + ((blackout[h] || []).includes(dates[d]) ? 1 : 0) + ((blackout[a] || []).includes(dates[d]) ? 1 : 0), 0)
+  const left = rounds.map((_, r) => r), dateOf = []
+  for (let d = 0; d < dates.length && left.length; d++) {
+    let pick = left.find(r => cost(r, d) === 0)
+    if (pick === undefined) {
+      if (dates.length - d > left.length) continue          // spare date: skip it
+      pick = left.reduce((b, r) => cost(r, d) < cost(b, d) ? r : b)
+    }
+    dateOf[pick] = d; left.splice(left.indexOf(pick), 1)
+  }
+  const order = rounds.map((_, r) => r).sort((a, b) => dateOf[a] - dateOf[b])
+  return { order, dateOf, conflicts: order.reduce((s, r) => s + cost(r, dateOf[r]), 0) }
+}
+
+// Put one round's games into courts x time slots. Extra games beyond capacity are reported.
+function slotGames(games, courts, times) {
+  const slots = []
+  times.forEach(tm => courts.forEach(ct => slots.push({ time: tm, court: ct })))
+  return { placed: games.slice(0, slots.length).map((g, i) => ({ home: g[0], away: g[1], ...slots[i] })), overflow: games.slice(slots.length) }
+}
+
+function buildSchedule({ teams, legs = 1, dates, courts = ['Court 1'], times = [''], blackout = {} }) {
+  const rounds = roundRobin(teams, legs)
+  const warnings = []
+  if (dates.length < rounds.length) warnings.push({ type: 'notEnoughDates', need: rounds.length, have: dates.length })
+  const usable = dates.length >= rounds.length ? dates : [...dates, ...Array.from({ length: rounds.length - dates.length }, (_, i) => 'TBD ' + (i + 1))]
+  const plan = planDates(rounds, usable, blackout)
+  const days = plan.order.map((r, i) => {
+    const date = usable[plan.dateOf[r]]
+    const { placed, overflow } = slotGames(rounds[r], courts, times)
+    if (overflow.length) warnings.push({ type: 'noSlot', date, games: overflow })
+    rounds[r].forEach(([h, a]) => [h, a].forEach(tm => { if ((blackout[tm] || []).includes(date)) warnings.push({ type: 'blackout', team: tm, date }) }))
+    const playing = new Set(rounds[r].flat())
+    return { date, round: i + 1, games: placed.concat(overflow.map(([h, a]) => ({ home: h, away: a, time: '', court: 'no slot' }))), bye: teams.filter(t => !playing.has(t)) }
+  })
+  return { days, warnings }
+}
+
+// results: [{home, away, hs, as}] -> sorted table
+function standings(teams, results, pts = { w: 3, d: 1, l: 0 }) {
+  const row = Object.fromEntries(teams.map(t => [t, { team: t, p: 0, w: 0, d: 0, l: 0, gf: 0, ga: 0, pts: 0 }]))
+  for (const { home, away, hs, as } of results) {
+    if (!(home in row) || !(away in row) || hs === '' || as === '' || hs == null || as == null || isNaN(hs) || isNaN(as)) continue
+    const H = row[home], A = row[away]; H.p++; A.p++; H.gf += +hs; H.ga += +as; A.gf += +as; A.ga += +hs
+    if (+hs > +as) { H.w++; A.l++ } else if (+hs < +as) { A.w++; H.l++ } else { H.d++; A.d++ }
+  }
+  Object.values(row).forEach(r => { r.pts = r.w * pts.w + r.d * pts.d + r.l * pts.l; r.gd = r.gf - r.ga })
+  return Object.values(row).sort((a, b) => b.pts - a.pts || b.gd - a.gd || b.gf - a.gf || a.team.localeCompare(b.team))
+}
+
+if (typeof module !== 'undefined') module.exports = { roundRobin, planDates, slotGames, buildSchedule, standings }
+
+</script>
+<script>
+const KEY = 'league-auto-v1'
+let S = load() || blank(), sampling = false
+function blank() { return { teams: '', start: '', every: 1, legs: 1, courts: '', times: '', skip: '', black: '', pts: [3, 1, 0], sched: null, scores: {} } }
+function save() { localStorage.setItem(KEY, JSON.stringify(S)) }
+function load() { try { return JSON.parse(localStorage.getItem(KEY)) } catch (e) { return null } }
+function esc(s) { return String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]) }
+const list = s => s.split(/[\n,]/).map(x => x.trim()).filter(Boolean)
+const gid = g => g.home + '|' + g.away + '|' + g.n   // n separates leg 1 and leg 2 of the same pairing
+const FIELDS = ['teams', 'start', 'every', 'legs', 'courts', 'times', 'skip', 'black']
+const EL = { teams: teamsIn, skip: skipIn, black: blackIn }
+function readForm() {
+  FIELDS.forEach(f => S[f] = (EL[f] || window[f]).value)
+  S.pts = [+pw.value || 0, +pd.value || 0, +pl.value || 0]
+}
+function fillForm() { FIELDS.forEach(f => (EL[f] || window[f]).value = S[f] ?? ''); [pw.value, pd.value, pl.value] = S.pts }
+document.addEventListener('input', e => { if (e.target.closest('section.noprint')) { readForm(); save(); if (e.target.id.startsWith('p')) renderTable() } })
+
+function gameDates(n) {
+  // weekly (or every N weeks) from the start date, skipping holidays; a few spare dates let blackouts be dodged
+  const skip = new Set(list(S.skip)), out = []
+  let d = new Date((S.start || new Date().toISOString().slice(0, 10)) + 'T00:00:00Z')
+  while (out.length < n && out.length < 500) { const iso = d.toISOString().slice(0, 10); if (!skip.has(iso)) out.push(iso); d.setUTCDate(d.getUTCDate() + 7 * Math.max(1, +S.every || 1)) }
+  return out
+}
+function run() {
+  readForm()
+  const teams = [...new Set(list(S.teams.replace(/,/g, '\n')))]
+  if (teams.length < 2) { msgs.innerHTML = '<div class="warn">Add at least 2 teams.</div>'; return }
+  if (typeof DEMO_LIMIT !== 'undefined' && !sampling && teams.length > DEMO_LIMIT) return demoStop(teams.length + ' teams')
+  const blackout = {}
+  S.black.split('\n').forEach(l => { const [t, ds] = l.split(':'); if (t && ds) blackout[t.trim()] = list(ds) })
+  const unknown = Object.keys(blackout).filter(t => !teams.includes(t))
+  const rounds = (teams.length % 2 ? teams.length : teams.length - 1) * (+S.legs || 1)
+  const r = buildSchedule({ teams, legs: +S.legs || 1, dates: gameDates(rounds + 6), courts: list(S.courts).length ? list(S.courts) : [''], times: list(S.times).length ? list(S.times) : [''], blackout })
+  // number repeated pairings so leg-2 scores don't overwrite leg-1
+  const seen = {}; r.days.forEach(d => d.games.forEach(g => { const k = [g.home, g.away].sort().join('|'); g.n = seen[k] = (seen[k] || 0) + 1 }))
+  r.unknown = unknown; r.teams = teams
+  S.sched = r; const keep = new Set(r.days.flatMap(d => d.games.map(gid)))
+  Object.keys(S.scores).forEach(k => { if (!keep.has(k)) delete S.scores[k] })
+  save(); renderAll()
+}
+function renderSchedule() {
+  const r = S.sched; if (!r) { sched.innerHTML = '<span class="mut">Enter teams and press "Build schedule".</span>'; msgs.innerHTML = ''; return }
+  const out = []
+  r.warnings.forEach(w => {
+    if (w.type === 'notEnoughDates') out.push(`Not enough game days: need ${w.need}. Extra rounds are marked TBD.`)
+    if (w.type === 'noSlot') out.push(`${esc(w.date)}: ${w.games.length} game(s) don't fit your courts × start times — add a court or a time.`)
+    if (w.type === 'blackout') out.push(`${esc(w.team)} plays on ${esc(w.date)} although they can't — every other date was worse. Add spare dates or relax a day off.`)
+  })
+  if (r.unknown.length) out.push(`Days off for unknown team name(s): ${r.unknown.map(esc).join(', ')} — check spelling.`)
+  msgs.innerHTML = out.length ? `<div class="warn">${out.join('<br>')}</div>` : `<div class="okmsg">✓ ${r.days.reduce((a, d) => a + d.games.length, 0)} games · everyone meets everyone · home/away balanced · all days off respected</div>`
+  const f = only.value
+  sched.innerHTML = r.days.map(d => {
+    const gs = d.games.filter(g => !f || g.home === f || g.away === f)
+    if (!gs.length && !(f && d.bye.includes(f))) return ''
+    return `<div class="day">${esc(fmt(d.date))}<span>Round ${d.round}${d.bye.length ? ' · bye: ' + d.bye.map(esc).join(', ') : ''}</span></div>
+      <table class="t"><tr><th style="width:80px">Time</th><th style="width:110px">Court</th><th>Home</th><th class="num" style="width:120px">Score</th><th>Away</th></tr>
+      ${gs.map(g => { const s = S.scores[gid(g)] || ['', '']; return `<tr><td>${esc(g.time)}</td><td class="${g.court === 'no slot' ? 'bad' : ''}">${esc(g.court)}</td><td>${esc(g.home)}</td>
+        <td class="num"><input class="sc" value="${esc(s[0])}" oninput="setScore('${esc(gid(g))}',0,this.value)"> – <input class="sc" value="${esc(s[1])}" oninput="setScore('${esc(gid(g))}',1,this.value)"></td><td>${esc(g.away)}</td></tr>` }).join('')}</table>`
+  }).join('')
+}
+function fmt(iso) { const d = new Date(iso + 'T00:00:00Z'); return isNaN(d) ? iso : d.toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }) }
+function setScore(id, i, v) { (S.scores[id] ||= ['', ''])[i] = v.trim(); save(); renderTable() }
+function renderTable() {
+  if (!S.sched) { table.innerHTML = '<span class="mut">Appears after you build a schedule.</span>'; return }
+  const results = S.sched.days.flatMap(d => d.games).map(g => { const s = S.scores[gid(g)] || ['', '']; return { home: g.home, away: g.away, hs: s[0], as: s[1] } })
+  const st = standings(S.sched.teams, results, { w: S.pts[0], d: S.pts[1], l: S.pts[2] })
+  table.innerHTML = `<table class="t"><tr><th>#</th><th>Team</th>${['P', 'W', 'D', 'L', 'GF', 'GA', 'GD', 'Pts'].map(h => `<th class="num">${h}</th>`).join('')}</tr>
+    ${st.map((r, i) => `<tr><td>${i + 1}</td><td>${esc(r.team)}</td>${[r.p, r.w, r.d, r.l, r.gf, r.ga, (r.gd > 0 ? '+' : '') + r.gd].map(v => `<td class="num">${v}</td>`).join('')}<td class="num"><b>${r.pts}</b></td></tr>`).join('')}</table>`
+}
+function exportCSV() {
+  if (!S.sched) return
+  const rows = [['Date', 'Round', 'Time', 'Court', 'Home', 'Home score', 'Away score', 'Away']]
+  S.sched.days.forEach(d => d.games.forEach(g => { const s = S.scores[gid(g)] || ['', '']; rows.push([d.date, d.round, g.time, g.court, g.home, s[0], s[1], g.away]) }))
+  const csv = '\uFEFF' + rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\r\n')
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = 'league-schedule.csv'; a.click()
+}
+function renderAll() {
+  const teams = S.sched ? S.sched.teams : []
+  only.innerHTML = '<option value="">all teams</option>' + teams.map(t => `<option>${esc(t)}</option>`).join('')
+  renderSchedule(); renderTable()
+}
+function resetAll() { S = blank(); fillForm(); save(); renderAll() }
+function loadSample() {
+  S = blank()
+  Object.assign(S, { teams: 'Lions\nTigers\nBears\nWolves\nHawks\nSharks\nFalcons\nRaptors', start: '2027-03-06', courts: 'Field A, Field B', times: '10:00, 12:00',
+    skip: '2027-04-03', black: 'Lions: 2027-03-20' })
+  fillForm(); sampling = true; run(); sampling = false
+  // a few played games so the standings show something
+  const g = S.sched.days.slice(0, 3).flatMap(d => d.games), sc = [[2, 1], [0, 0], [3, 2], [1, 4], [2, 2], [1, 0], [0, 3], [2, 0], [5, 1], [1, 1], [0, 2], [3, 3]]
+  g.forEach((x, i) => { if (sc[i]) S.scores[gid(x)] = sc[i].map(String) }); save(); renderAll()
+}
+fillForm(); renderAll()
+if (location.hash === '#sample') loadSample()   // for listing screenshots
+</script>
+</body>
+</html>
