@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Free Wedding Seating Chart Maker — Auto-Arrange Tables (Demo)</title>
+<meta name="description" content="Paste your guest list and get every table arranged in seconds. Keeps couples and families together, keeps feuding guests apart. Free demo, no sign-up.">
+<style>
+:root{--g:#8A6F5A;--g2:#F3ECE4;--r:#B03A2E;--ink:#2E2A26;--mut:#7A7068;--bg:#FAF7F2}
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,'Segoe UI',Georgia,sans-serif;background:var(--bg);color:var(--ink);font-size:14px}
+header{background:var(--g);color:#fff;padding:14px 22px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header h1{font-size:20px;margin:0;font-family:Georgia,serif;font-weight:600}header .sp{flex:1}
+button,select{font:inherit;border-radius:8px;padding:7px 12px;cursor:pointer;background:#fff;color:var(--ink);border:1px solid #DDD3C7}
+button.pri{background:#B5654A;color:#fff;border:0;font-weight:700}
+main{padding:18px 22px;display:grid;gap:18px;max-width:1400px}
+section{background:#fff;border-radius:14px;padding:16px 18px;box-shadow:0 2px 10px rgba(0,0,0,.05)}
+h2{font-size:16px;margin:0 0 10px}h2 small{font-weight:400;color:var(--mut);margin-left:8px}
+input,textarea{font:inherit;border:1px solid #DDD3C7;border-radius:6px;padding:5px 7px}input[type=number]{width:70px}
+textarea{width:100%;height:170px;font-family:ui-monospace,Menlo,monospace;font-size:13px}
+table.list{border-collapse:collapse}table.list th,table.list td{border:1px solid #EEE6DC;padding:4px 7px;text-align:left}table.list th{background:var(--g2)}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.mut{color:var(--mut);font-size:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:14px}
+.card{border:2px solid #EEE6DC;border-radius:14px;padding:10px 12px;min-height:120px}.card.over{border-color:#B5654A;background:#FFF8F3}
+.card h3{margin:0 0 6px;font-size:15px;display:flex;justify-content:space-between}.card h3 span{color:var(--mut);font-weight:400;font-size:12px}
+.chip{display:flex;align-items:center;gap:6px;padding:3px 6px;border-radius:6px;cursor:grab;font-size:13px}.chip:hover{background:var(--g2)}
+.dot{width:9px;height:9px;border-radius:50%;flex:none}.lockd{font-size:11px;color:var(--mut)}
+.warn{background:#FDF0EE;border-radius:10px;padding:10px 14px;color:var(--r);line-height:1.7}.okmsg{color:#2E7D32;font-weight:700}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--mut);margin:6px 0 12px}
+.escort{columns:3 220px;font-size:13px;line-height:1.8}.del{border:0;background:none;color:#B33;padding:0 6px}
+@media print{header,.noprint{display:none}body{background:#fff}section{box-shadow:none;padding:0;break-inside:avoid}main{padding:0}.chip{cursor:default}}
+</style>
+</head>
+<body>
+<div style="background:#2E2A26;color:#fff;text-align:center;padding:8px;font:14px sans-serif">Free demo (up to 40) · <a style="color:#FFD27A;font-weight:700" href="https://littlehelperapps.gumroad.com/l/wedding-seating" target="_blank">Get the full version — one-time payment</a></div>
+<script>
+const DEMO_LIMIT = 40, BUY_URL = 'https://littlehelperapps.gumroad.com/l/wedding-seating'
+function demoStop(what) { alert('Free demo handles up to 40. You have ' + what + '.\nGet the full version (one-time payment, no subscription) on the next page.'); window.open(BUY_URL, '_blank') }
+</script>
+<header>
+  <h1>Wedding Seating Planner</h1><span class="sp"></span>
+  <button onclick="loadSample()">Load sample</button>
+  <button onclick="if(confirm('Delete everything you entered?'))resetAll()">Clear all</button>
+</header>
+<main>
+  <section class="noprint">
+    <h2>① Tables<small>Quick setup, then edit names / seats below</small></h2>
+    <div class="row">
+      <input type="number" id="qn" min="1" value="10"> tables of <input type="number" id="qs" min="1" value="8"> seats,
+      plus a head table of <input type="number" id="qh" min="0" value="0"> seats (0 = none)
+      <button onclick="quickTables()">Create tables</button>
+    </div>
+    <div id="tablesBox" style="margin-top:10px"></div>
+  </section>
+
+  <section class="noprint">
+    <h2>② Guest list<small>One guest per line: <b>Name, Party, Groups</b></small></h2>
+    <div class="mut" style="margin-bottom:6px">
+      <b>Party</b> = people who must sit together (a couple, a family) — give them the same party name.
+      <b>Groups</b> = who they know (separate several with ;) — e.g. <i>bride college; tennis club</i>. Paste straight from a spreadsheet (tabs work too).
+    </div>
+    <textarea id="paste" placeholder="Sarah Jones, Jones family, bride family&#10;Tom Jones, Jones family, bride family&#10;Mike Chen, , groom work; football"></textarea>
+    <div class="row" style="margin-top:8px"><button onclick="importPaste()">Update guest list</button><span id="gcount" class="mut"></span></div>
+  </section>
+
+  <section class="noprint">
+    <h2>③ Keep apart<small>Pairs who must not share a table</small></h2>
+    <div class="row"><select id="apA"></select> and <select id="apB"></select><button onclick="addApart()">Add</button></div>
+    <div id="apartBox" style="margin-top:8px"></div>
+  </section>
+
+  <section>
+    <div class="row noprint" style="margin-bottom:10px">
+      <button class="pri" onclick="run()">✨ Auto-arrange seats</button>
+      <button onclick="exportCSV()">Save CSV</button>
+      <button onclick="window.print()">Print</button>
+      <span id="busy" class="mut"></span>
+    </div>
+    <div class="mut noprint">Drag a guest onto another table to move them — they get pinned there (📌) and stay put when you auto-arrange again. Couples and families move together.</div>
+    <h2 style="margin-top:12px">④ Seating plan</h2>
+    <div id="msgs"></div>
+    <div id="legend" class="legend"></div>
+    <div id="plan" class="grid"></div>
+  </section>
+
+  <section id="escortSec" style="display:none">
+    <h2>⑤ Escort card list (A–Z)</h2>
+    <div id="escort" class="escort"></div>
+  </section>
+</main>
+
+<script>
+// Wedding seating engine (browser + Node, no dependencies)
+// tables: [{id, cap}]   guests: [{id, name, party, tags:[], fixed}]   apart: [[guestId, guestId]]
+// Rules: same `party` always sits together (couples, families). `apart` pairs never share a table (when possible).
+// Goal: seat people who share a group tag together; avoid leaving someone alone with no one they know.
+
+const W = { pair: 10, lonely: 150, apart: 1000, unseated: 500 }  // sitting with only strangers is the thing guests remember, so it outweighs several extra pairs
+
+function arrange({ tables, guests, apart = [], seed = 1, iters = 30000 }) {
+  let x = seed >>> 0 || 1; const rnd = () => (x = (x * 1664525 + 1013904223) >>> 0) / 4294967296
+  const byId = Object.fromEntries(guests.map(g => [g.id, g]))
+  const apartSet = new Set(apart.flatMap(([a, b]) => [a + '|' + b, b + '|' + a]))
+  // 1) units = parties (or single guests)
+  const unitsMap = {}
+  guests.forEach(g => { const k = g.party ? 'p:' + g.party.trim().toLowerCase() : 'g:' + g.id; (unitsMap[k] ||= []).push(g.id) })
+  const maxCap = Math.max(0, ...tables.map(t => t.cap))
+  const warnings = []
+  let units = []
+  for (const ids of Object.values(unitsMap)) {
+    if (ids.length > maxCap) {  // a party bigger than any table cannot sit together: split it and say so
+      warnings.push({ type: 'partyTooBig', party: byId[ids[0]].party, size: ids.length, maxCap })
+      ids.forEach(id => units.push([id]))
+    } else units.push(ids)
+  }
+  units = units.map((ids, i) => ({ i, ids, size: ids.length, fixed: ids.map(id => byId[id].fixed).find(Boolean) || null }))
+  const U = '__unseated'
+  const cap = Object.fromEntries(tables.map(t => [t.id, t.cap])); cap[U] = Infinity
+  const where = {}, members = Object.fromEntries([...tables.map(t => t.id), U].map(id => [id, []]))
+  const used = Object.fromEntries(Object.keys(members).map(k => [k, 0]))
+  const place = (u, t) => { where[u.i] = t; members[t].push(u); used[t] += u.size }
+  const remove = u => { const t = where[u.i]; members[t] = members[t].filter(v => v !== u); used[t] -= u.size }
+
+  function tableScore(t) {
+    const ids = members[t].flatMap(u => u.ids)
+    if (t === U) return -W.unseated * ids.length
+    let s = 0
+    for (let a = 0; a < ids.length; a++) {
+      const ga = byId[ids[a]]; let knows = false
+      for (let b = 0; b < ids.length; b++) {
+        if (a === b) continue
+        const gb = byId[ids[b]]
+        const shared = ga.tags.filter(tg => gb.tags.includes(tg)).length
+        if (shared || (ga.party && ga.party === gb.party)) knows = true
+        if (b > a) { s += W.pair * shared; if (apartSet.has(ga.id + '|' + gb.id)) s -= W.apart }
+      }
+      if (!knows && ids.length > 1) s -= W.lonely
+    }
+    return s
+  }
+  // 2) greedy start: fixed units first, then biggest units into the table where they fit best
+  const order = [...units].sort((a, b) => (b.fixed ? 1 : 0) - (a.fixed ? 1 : 0) || b.size - a.size || rnd() - 0.5)
+  for (const u of order) {
+    if (u.fixed && cap[u.fixed] != null && used[u.fixed] + u.size <= cap[u.fixed]) { place(u, u.fixed); continue }
+    if (u.fixed) warnings.push({ type: 'fixedFull', guest: byId[u.ids[0]].name, table: u.fixed })
+    let best = U, bestGain = -Infinity
+    for (const t of tables) {
+      if (used[t.id] + u.size > t.cap) continue
+      const before = tableScore(t.id); place(u, t.id); const gain = tableScore(t.id) - before; remove(u)
+      if (gain > bestGain) { bestGain = gain; best = t.id }
+    }
+    place(u, best)
+  }
+  // 3) improve with simulated annealing: move a unit, or swap two units
+  const movable = units.filter(u => !u.fixed || where[u.i] !== u.fixed)
+  const tids = tables.map(t => t.id)
+  let total = Object.keys(members).reduce((a, t) => a + tableScore(t), 0)
+  let bestTotal = total, bestWhere = { ...where }
+  for (let it = 0; it < iters && movable.length && tids.length > 1; it++) {
+    const temp = 30 * (1 - it / iters) + 0.01
+    const u = movable[Math.floor(rnd() * movable.length)], from = where[u.i]
+    const to = tids[Math.floor(rnd() * tids.length)]; if (to === from) continue
+    const before = tableScore(from) + tableScore(to)
+    let v = null
+    if (used[to] + u.size > cap[to]) {   // no room: try swapping with a unit at `to` that fits back
+      const cands = members[to].filter(w => movable.includes(w) && used[from] - u.size + w.size <= cap[from] && used[to] - w.size + u.size <= cap[to])
+      if (!cands.length) continue
+      v = cands[Math.floor(rnd() * cands.length)]; remove(v)
+    }
+    remove(u); place(u, to); if (v) place(v, from)
+    const delta = tableScore(from) + tableScore(to) - before
+    if (delta >= 0 || rnd() < Math.exp(delta / temp)) {
+      total += delta
+      if (total > bestTotal) { bestTotal = total; bestWhere = { ...where } }
+    } else { remove(u); if (v) remove(v); place(u, from); if (v) place(v, to) }
+  }
+  // rebuild best
+  Object.keys(members).forEach(t => { members[t] = []; used[t] = 0 })
+  units.forEach(u => place(u, bestWhere[u.i]))
+  const seat = {}
+  units.forEach(u => u.ids.forEach(id => { seat[id] = where[u.i] === U ? null : where[u.i] }))
+  // report problems a couple would otherwise email about
+  for (const [a, b] of apart) if (seat[a] && seat[a] === seat[b]) warnings.push({ type: 'apartBroken', a: byId[a].name, b: byId[b].name })
+  const unseated = guests.filter(g => !seat[g.id]).map(g => g.name)
+  if (unseated.length) warnings.push({ type: 'noRoom', names: unseated })
+  const lonely = []
+  for (const t of tids) {
+    const ids = members[t].flatMap(u => u.ids)
+    ids.forEach(id => { const g = byId[id]; if (ids.length > 1 && !ids.some(o => o !== id && (g.tags.some(tg => byId[o].tags.includes(tg)) || (g.party && g.party === byId[o].party)))) lonely.push(g.name) })
+  }
+  return { seat, score: bestTotal, warnings, lonely }
+}
+
+if (typeof module !== 'undefined') module.exports = { arrange }
+
+</script>
+<script>
+const KEY = 'seating-auto-v1'
+const COLORS = ['#B5654A', '#5B8C85', '#7B6BA8', '#C99A2E', '#3F7CAC', '#A84E7B', '#6B8E3D', '#8A6F5A', '#D07A3B', '#4C9A9A']
+let S = load() || blank()
+let seat = null, lastWarn = null
+
+function blank() { return { tables: [], guests: [], apart: [], raw: '' } }
+function save() { localStorage.setItem(KEY, JSON.stringify(S)) }
+function load() { try { return JSON.parse(localStorage.getItem(KEY)) } catch (e) { return null } }
+function esc(s) { return String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]) }
+const gById = id => S.guests.find(g => g.id === id)
+
+function quickTables() {
+  const n = Math.max(1, +qn.value || 1), s = Math.max(1, +qs.value || 1), h = Math.max(0, +qh.value || 0)
+  S.tables = (h ? [{ id: 'head', name: 'Head table', cap: h }] : []).concat(Array.from({ length: n }, (_, i) => ({ id: 't' + (i + 1), name: 'Table ' + (i + 1), cap: s })))
+  S.guests.forEach(g => { if (g.fixed && !S.tables.some(t => t.id === g.fixed)) g.fixed = null })
+  seat = null; save(); renderAll()
+}
+function renderTables() {
+  if (!S.tables.length) { tablesBox.innerHTML = '<span class="mut">No tables yet.</span>'; return }
+  const seats = S.tables.reduce((a, t) => a + t.cap, 0)
+  tablesBox.innerHTML = `<div class="row">${S.tables.map((t, k) => `<span><input style="width:110px" value="${esc(t.name)}" onchange="S.tables[${k}].name=this.value;save();renderAll()">
+    <input type="number" min="1" value="${t.cap}" onchange="S.tables[${k}].cap=Math.max(1,+this.value||1);save();renderAll()"><button class="del" onclick="delTable(${k})">✕</button></span>`).join('')}</div>
+    <div class="mut" style="margin-top:6px">${S.tables.length} tables · ${seats} seats · ${S.guests.length} guests ${seats < S.guests.length ? '<b style="color:var(--r)">— not enough seats!</b>' : ''}</div>`
+}
+function delTable(k) { const id = S.tables[k].id; S.tables.splice(k, 1); S.guests.forEach(g => { if (g.fixed === id) g.fixed = null }); seat = null; save(); renderAll() }
+
+function importPaste() {
+  const old = Object.fromEntries(S.guests.map(g => [g.name.toLowerCase(), g]))
+  const lines = paste.value.split(/\r?\n/).map(l => l.trim()).filter(Boolean)
+  const seen = new Set()
+  S.guests = lines.map((l, i) => {
+    const [name, party = '', groups = ''] = l.split(/\t|,/).map(s => s.trim())
+    let key = name.toLowerCase(), n = 2; while (seen.has(key)) key = name.toLowerCase() + ' (' + n++ + ')'
+    seen.add(key)
+    const prev = old[key]
+    return { id: prev ? prev.id : 'g' + Date.now().toString(36) + i, name: key === name.toLowerCase() ? name : name + ' (' + (n - 1) + ')', party,
+             tags: groups.split(';').map(s => s.trim().toLowerCase()).filter(Boolean), fixed: prev ? prev.fixed : null }
+  }).filter(g => g.name)
+  const ids = new Set(S.guests.map(g => g.id)); S.apart = S.apart.filter(([a, b]) => ids.has(a) && ids.has(b))
+  S.raw = paste.value; seat = null; save(); renderAll()
+}
+function addApart() { const a = apA.value, b = apB.value; if (!a || !b || a === b) return; S.apart.push([a, b]); save(); renderApart() }
+function renderApart() {
+  const opts = '<option value="">— guest —</option>' + [...S.guests].sort((a, b) => a.name.localeCompare(b.name)).map(g => `<option value="${g.id}">${esc(g.name)}</option>`).join('')
+  apA.innerHTML = opts; apB.innerHTML = opts
+  apartBox.innerHTML = S.apart.map(([a, b], k) => `<div>${esc(gById(a)?.name)} ✕ ${esc(gById(b)?.name)} <button class="del" onclick="S.apart.splice(${k},1);save();renderApart()">remove</button></div>`).join('') || '<span class="mut">None.</span>'
+}
+
+function run() {
+  if (!S.tables.length || !S.guests.length) { msgs.innerHTML = '<div class="warn">Add tables and guests first.</div>'; return }
+  if (typeof DEMO_LIMIT !== 'undefined' && !sampling && S.guests.length > DEMO_LIMIT) return demoStop(S.guests.length + ' guests')
+  busy.textContent = 'Arranging…'
+  setTimeout(() => {   // let the "Arranging…" text paint before the heavy work
+    const r = arrange({ tables: S.tables.map(t => ({ id: t.id, cap: t.cap })), guests: S.guests, apart: S.apart, iters: Math.min(60000, 300 * S.guests.length + 10000) })
+    seat = r.seat; lastWarn = r; busy.textContent = ''; renderPlan()
+  }, 30)
+}
+function tagColor() { const all = [...new Set(S.guests.flatMap(g => g.tags))]; return t => COLORS[all.indexOf(t) % COLORS.length] }
+function renderPlan() {
+  if (!seat) { plan.innerHTML = '<span class="mut">Press "Auto-arrange seats".</span>'; msgs.innerHTML = ''; legend.innerHTML = ''; escortSec.style.display = 'none'; return }
+  const color = tagColor()
+  legend.innerHTML = [...new Set(S.guests.flatMap(g => g.tags))].map(t => `<span><span class="dot" style="display:inline-block;background:${color(t)}"></span> ${esc(t)}</span>`).join('')
+  plan.innerHTML = S.tables.map(t => {
+    const gs = S.guests.filter(g => seat[g.id] === t.id)
+    return `<div class="card" ondragover="event.preventDefault();this.classList.add('over')" ondragleave="this.classList.remove('over')" ondrop="dropOn(event,'${t.id}')">
+      <h3>${esc(t.name)} <span>${gs.length}/${t.cap}</span></h3>
+      ${gs.map(g => `<div class="chip" draggable="true" ondragstart="event.dataTransfer.setData('text',this.dataset.id)" data-id="${g.id}">
+        <span class="dot" style="background:${g.tags[0] ? color(g.tags[0]) : '#CCC'}"></span>${esc(g.name)}${g.fixed ? ' <span class="lockd">📌</span>' : ''}</div>`).join('')}</div>`
+  }).join('')
+  // problems shown on screen so nobody has to email to ask why
+  const w = lastWarn ? lastWarn.warnings : []
+  const out = []
+  const counts = {}; S.guests.forEach(g => { if (seat[g.id]) counts[seat[g.id]] = (counts[seat[g.id]] || 0) + 1 })
+  S.tables.forEach(t => { if ((counts[t.id] || 0) > t.cap) out.push(`${esc(t.name)} is over capacity (${counts[t.id]}/${t.cap}).`) })
+  w.forEach(x => {
+    if (x.type === 'noRoom') out.push(`Not enough seats — unseated: ${x.names.map(esc).join(', ')}. Add a table or seats.`)
+    if (x.type === 'partyTooBig') out.push(`Party "${esc(x.party)}" has ${x.size} people but the biggest table seats ${x.maxCap} — they were split.`)
+    if (x.type === 'fixedFull') out.push(`${esc(x.guest)} is pinned to a table that is already full.`)
+    if (x.type === 'apartBroken') out.push(`Couldn't keep ${esc(x.a)} and ${esc(x.b)} apart — not enough room. Add seats or unpin someone.`)
+  })
+  S.apart.forEach(([a, b]) => { if (seat[a] && seat[a] === seat[b] && !w.some(x => x.type === 'apartBroken')) out.push(`${esc(gById(a)?.name)} and ${esc(gById(b)?.name)} are at the same table (moved by hand).`) })
+  const lonely = lastWarn ? lastWarn.lonely : []
+  msgs.innerHTML = out.length ? `<div class="warn">${out.join('<br>')}</div>` :
+    `<div class="okmsg">✓ Everyone seated · parties together · keep-apart pairs separated${lonely.length ? '' : ' · nobody sits with strangers only'}</div>`
+  if (lonely.length) msgs.innerHTML += `<div class="mut" style="margin-top:6px">Sitting with no one from their groups: ${lonely.map(esc).join(', ')} — consider moving them or adding a shared group.</div>`
+  const tn = Object.fromEntries(S.tables.map(t => [t.id, t.name]))
+  escort.innerHTML = [...S.guests].sort((a, b) => a.name.localeCompare(b.name)).map(g => `<div>${esc(g.name)} — <b>${esc(tn[seat[g.id]] || 'unseated')}</b></div>`).join('')
+  escortSec.style.display = ''
+}
+function dropOn(ev, tid) {
+  ev.preventDefault(); ev.currentTarget.classList.remove('over')
+  const g = gById(ev.dataTransfer.getData('text')); if (!g) return
+  const group = g.party ? S.guests.filter(x => x.party && x.party.toLowerCase() === g.party.toLowerCase()) : [g]
+  group.forEach(x => { x.fixed = tid; seat[x.id] = tid })
+  lastWarn = lastWarn && { ...lastWarn, warnings: lastWarn.warnings.filter(w => w.type !== 'apartBroken') }
+  save(); renderPlan()
+}
+function exportCSV() {
+  if (!seat) return
+  const tn = Object.fromEntries(S.tables.map(t => [t.id, t.name]))
+  const rows = [['Table', 'Guest', 'Party', 'Groups']]
+  S.tables.forEach(t => S.guests.filter(g => seat[g.id] === t.id).forEach(g => rows.push([t.name, g.name, g.party, g.tags.join('; ')])))
+  S.guests.filter(g => !seat[g.id]).forEach(g => rows.push(['(unseated)', g.name, g.party, g.tags.join('; ')]))
+  const csv = '\uFEFF' + rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\r\n')
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = 'seating-plan.csv'; a.click()
+}
+function resetAll() { S = blank(); seat = null; lastWarn = null; save(); renderAll() }
+let sampling = false
+function loadSample() {
+  const fam = [['Jones', 'bride family', 4], ['Patel', 'bride family', 3], ['Okafor', 'groom family', 4], ['Garcia', 'groom family', 2], ['Rossi', 'groom family', 2]]
+  const circles = [['bride college', 9], ['groom work', 8], ['bride work', 6], ['groom football', 6], ['neighbours', 4]]
+  const first = ['Emma', 'Liam', 'Olivia', 'Noah', 'Ava', 'Mia', 'Lucas', 'Zoe', 'Ethan', 'Isla', 'Leo', 'Ruby', 'Max', 'Chloe', 'Jack', 'Grace', 'Sam', 'Lily', 'Ben', 'Ella', 'Dan', 'Amy', 'Tom', 'Kate', 'Ryan', 'Nina', 'Alex', 'Sara', 'Owen', 'Maya', 'Finn', 'Hana', 'Theo', 'Leah', 'Adam']
+  let lines = [], k = 0
+  fam.forEach(([s, tag, n]) => { for (let i = 0; i < n; i++) lines.push(`${first[k++ % first.length]} ${s}, ${s} family, ${tag}`) })
+  circles.forEach(([tag, n]) => { for (let i = 0; i < n; i++) { const couple = i % 3 === 0 && i + 1 < n; const sur = ['Brown', 'Kim', 'Lee', 'Wilson', 'Clark', 'Young', 'Hall', 'King', 'Wright', 'Scott', 'Green', 'Baker'][(k) % 12]
+    lines.push(`${first[k++ % first.length]} ${sur}, ${couple ? sur + ' ' + tag : ''}, ${tag}`); if (couple) { lines.push(`${first[k++ % first.length]} ${sur}, ${sur + ' ' + tag}, ${tag}`); i++ } } })
+  S = blank(); paste.value = lines.join('\n'); importPaste()
+  qn.value = 7; qs.value = 8; qh.value = 0; quickTables()
+  const a = S.guests[2], b = S.guests[8]; if (a && b) S.apart = [[a.id, b.id]]
+  sampling = true; save(); renderAll(); run(); sampling = false
+}
+function renderAll() { paste.value = S.raw || paste.value; gcount.textContent = S.guests.length ? `${S.guests.length} guests loaded` : ''; renderTables(); renderApart(); renderPlan() }
+renderAll()
+if (location.hash === '#sample') loadSample()   // for listing screenshots
+</script>
+</body>
+</html>
